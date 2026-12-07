@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Threading;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 
 internal class Launcher : Form {
     private Process server;
@@ -15,6 +16,14 @@ internal class Launcher : Form {
     private Button open;
     private NotifyIcon tray;
     private bool exiting;
+    private Button checkUpdates;
+    private Label updateStatus;
+    private LinkLabel downloadUpdate;
+    private ToolStripMenuItem trayDownload;
+    private string updateUrl;
+    private bool checkingUpdates;
+    private bool panelRequested;
+    private readonly CancellationTokenSource updateCancellation = new CancellationTokenSource();
     private readonly string root = AppDomain.CurrentDomain.BaseDirectory;
     [STAThread]
     static void Main(string[] args) {
@@ -47,7 +56,7 @@ internal class Launcher : Form {
     Launcher() {
         Text = "简谱工坊";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize = new Size(640, 410);
+        ClientSize = new Size(640, 510);
         Font = new Font("Microsoft YaHei", 10);
         BackColor = Color.FromArgb(246, 248, 240);
         StartPosition = FormStartPosition.CenterScreen;
@@ -73,13 +82,27 @@ internal class Launcher : Form {
         var install = new Button { Text = "安装演奏环境", Location = new Point(437, 269), Size = new Size(168, 47), FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Color.FromArgb(91, 113, 78) };
         install.FlatAppearance.BorderColor = Color.FromArgb(220, 229, 210);
         install.Click += delegate { Install(); };
-        var note = new Label { Text = "本地优先  ·  曲库同步  ·  声部脚本归档\n启动后此窗口自动收起；双击托盘图标可重新打开。", Location = new Point(36, 344), Size = new Size(570, 48), Font = new Font(Font.FontFamily, 9), ForeColor = Color.FromArgb(146, 156, 134) };
-        Controls.AddRange(new Control[] { artwork, caption, title, subtitle, card, open, scores, install, note });
+        checkUpdates = new Button { Text = "检查更新", Location = new Point(35, 340), Size = new Size(130, 38),
+            FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Color.FromArgb(91, 113, 78) };
+        checkUpdates.FlatAppearance.BorderColor = Color.FromArgb(220, 229, 210);
+        checkUpdates.Click += async delegate { await CheckUpdatesAsync(false); };
+        updateStatus = new Label { Text = "当前版本 v" + AppVersion.Current, Location = new Point(180, 340),
+            Size = new Size(425, 58), Font = new Font(Font.FontFamily, 9), ForeColor = Color.FromArgb(87, 107, 77) };
+        downloadUpdate = new LinkLabel { Text = "查看新版并下载 →", Location = new Point(180, 406),
+            AutoSize = true, Visible = false, LinkColor = Color.FromArgb(49, 99, 69) };
+        downloadUpdate.LinkClicked += delegate { OpenUpdatePage(); };
+        var note = new Label { Text = "本地优先  ·  曲库同步  ·  声部脚本归档\n启动后此窗口自动收起；双击托盘图标可重新打开。", Location = new Point(36, 444), Size = new Size(570, 48), Font = new Font(Font.FontFamily, 9), ForeColor = Color.FromArgb(146, 156, 134) };
+        Controls.AddRange(new Control[] { artwork, caption, title, subtitle, card, open, scores, install, checkUpdates, updateStatus, downloadUpdate, note });
         tray = new NotifyIcon { Icon = this.Icon, Text = "简谱工坊", Visible = true };
-        tray.DoubleClick += delegate { Show(); WindowState = FormWindowState.Normal; Activate(); };
+        tray.DoubleClick += delegate { ShowPanel(); };
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开曲库", null, delegate { OpenEditor(); });
-        menu.Items.Add("显示启动面板", null, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); });
+        menu.Items.Add("显示启动面板", null, delegate { ShowPanel(); });
+        menu.Items.Add("检查软件更新", null, async delegate { ShowPanel(); await CheckUpdatesAsync(false); });
+        trayDownload = new ToolStripMenuItem("查看新版并下载") { Visible = false };
+        trayDownload.Click += delegate { OpenUpdatePage(); };
+        menu.Items.Add(trayDownload);
+        tray.BalloonTipClicked += delegate { if (updateUrl != null) ShowPanel(); };
         menu.Items.Add("退出简谱工坊", null, delegate {
             if (MessageBox.Show("退出会关闭编辑页面并停止曲库服务。请确认曲谱已保存。", "退出简谱工坊", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) {
                 exiting = true; Close();
@@ -89,8 +112,9 @@ internal class Launcher : Form {
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (!exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
         };
-        Shown += delegate { StartServer(); };
+        Shown += async delegate { StartServer(); await CheckUpdatesAsync(true); };
         FormClosed += delegate {
+            updateCancellation.Cancel();
             tray.Dispose();
             try {
                 if (server != null && !server.HasExited) {
@@ -101,7 +125,48 @@ internal class Launcher : Form {
             } catch {
                 try { if (server != null && !server.HasExited) server.Kill(); } catch {}
             }
+            updateCancellation.Dispose();
         };
+    }
+    void ShowPanel() {
+        panelRequested = true;
+        Show(); WindowState = FormWindowState.Normal; Activate();
+    }
+    async Task CheckUpdatesAsync(bool automatic) {
+        if (checkingUpdates || exiting) return;
+        checkingUpdates = true;
+        checkUpdates.Enabled = false;
+        updateStatus.Text = "当前 v" + AppVersion.Current + " · 正在检查更新…";
+        try {
+            // Proxy discovery and network work also run off the UI thread.
+            var cancellation = updateCancellation.Token;
+            var result = await Task.Run(() => UpdateChecker.CheckAsync(AppVersion.Current, cancellation), cancellation);
+            if (IsDisposed || exiting) return;
+            updateUrl = result.Available ? result.ReleaseUrl : null;
+            downloadUpdate.Visible = trayDownload.Visible = result.Available;
+            updateStatus.Text = result.Available ?
+                "发现新版 v" + result.Version + "（当前 v" + AppVersion.Current + "）\n可查看说明并下载更新。" :
+                "当前 v" + AppVersion.Current + (result.Version == AppVersion.Current ? " · 已是最新正式版" : " · 高于当前正式发行版");
+            if (result.Available && automatic) {
+                tray.BalloonTipTitle = "简谱工坊有新版本";
+                tray.BalloonTipText = "v" + result.Version + " 已发布，点击查看更新入口；可继续编辑曲谱。";
+                tray.ShowBalloonTip(6000);
+            }
+        } catch (OperationCanceledException) {
+            // Closing the application cancels its pending check.
+        } catch (Exception e) {
+            if (!IsDisposed && !exiting)
+                updateStatus.Text = "当前 v" + AppVersion.Current + " · " +
+                    (e is InvalidDataException ? e.Message : "检查更新失败，可稍后重试；不影响使用曲库。");
+        } finally {
+            checkingUpdates = false;
+            if (!IsDisposed && !exiting) checkUpdates.Enabled = true;
+        }
+    }
+    void OpenUpdatePage() {
+        if (updateUrl == null) return;
+        try { Process.Start(new ProcessStartInfo(updateUrl) { UseShellExecute = true }); }
+        catch { updateStatus.Text = "无法打开浏览器，请前往 GitHub 的 Inella12138/score-studio 发行页下载。"; }
     }
     void StartServer() {
         try {
@@ -120,7 +185,7 @@ internal class Launcher : Form {
                     status.Text = "曲库已就绪。\n曲谱、声部与演奏脚本，都在你的音乐空间。"; open.Enabled = true;
                     if (!HasAhkV2() && MessageBox.Show(this, "未检测到已安装的 AutoHotkey v2。\n现在打开离线安装向导吗？选“否”可先编辑曲谱。", "首次使用", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Install();
                     OpenEditor();
-                    Hide();
+                    if (!panelRequested) Hide();
                 });
             };
             server.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { /* No credentials or runtime internals are shown. */ };

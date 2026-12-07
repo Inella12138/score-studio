@@ -11,6 +11,126 @@ async function waitForDom(predicate) {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 }
+test("comments survive live editing, formatting and undo while cursor counts and error navigation ignore commented bars", async t => {
+  const dom = new JSDOM(fs.readFileSync(`${__dirname}/index.html`, "utf8"), {
+    url: "https://score-studio.test/", runScripts: "outside-only", pretendToBeVisual: true
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document, $ = id => d.getElementById(id);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const source = "// 开头 | & [999]\n| 1=== | // 备注 | (123)\n2=== // 最后 |";
+  w.localStorage.setItem("score-studio.project.v1", JSON.stringify({
+    version: 1, title: "注释测试", bpm: 74, meter: "4/4", gap: 40, keys: ["ZXCVBNM", "ASDFGHJ", "QWERTYU"],
+    tempos: [], lengths: [], voices: [{ id: "v", name: "旋律", source }]
+  }));
+  w.eval(fs.readFileSync(`${__dirname}/core.js`, "utf8")); w.eval(fs.readFileSync(`${__dirname}/app.js`, "utf8"));
+  const input = d.querySelector("textarea"), counter = d.querySelector(".voice-count");
+  assert.equal($("compileBadge").textContent, "✓ 实时编译");
+  assert.equal(d.querySelectorAll(".measure").length, 2);
+  input.setSelectionRange(source.indexOf("2==="), source.indexOf("2==="));
+  input.dispatchEvent(new w.Event("keyup"));
+  assert.equal(counter.textContent, "2 小节 · 当前第 2 小节");
+  d.querySelector(".auto-bars").click();
+  assert.match(input.value, /\/\/ 开头 \| & \[999\]/);
+  assert.match(input.value, /\/\/ 备注 \| \(123\)/);
+  assert.match(input.value, /\/\/ 最后 \|/);
+  assert.equal($("compileBadge").textContent, "✓ 实时编译");
+  assert.equal(JSON.parse(w.localStorage.getItem("score-studio.project.v1")).voices[0].source, input.value);
+  d.querySelector(".undo-bars").click();
+  assert.equal(input.value, source);
+  $("openExport").click(); $("previewCode").click();
+  assert.ok($("codePreview").textContent.includes("#Requires AutoHotkey v2.0"));
+  assert.ok(!$("codePreview").textContent.includes("// 备注"));
+  $("exportDialog").close();
+  input.value = source.replace("2===", "2==");
+  input.dispatchEvent(new w.Event("input", { bubbles: true }));
+  await waitForDom(() => $("diagnostics").querySelector("button"));
+  $("diagnostics").querySelector("button").click();
+  assert.equal(input.selectionStart, source.indexOf("| // 备注") + 1);
+  assert.ok(input.value.slice(input.selectionStart, input.selectionEnd).includes("2=="));
+  input.value = "// 注释里有 ||| 123";
+  input.dispatchEvent(new w.Event("input", { bubbles: true }));
+  assert.equal(counter.textContent, "0 小节 · 当前第 1 小节");
+});
+test("editor gutters display measure numbers, follow the caret and scroll without changing source text", async t => {
+  const dom = new JSDOM(fs.readFileSync(`${__dirname}/index.html`, "utf8"), {
+    url: "https://score-studio.test/", runScripts: "outside-only", pretendToBeVisual: true
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document, source = "// 前奏 | 不计数\n| 1=== |\n2=== |\n3===\n";
+  w.localStorage.setItem("score-studio.project.v1", JSON.stringify({
+    version: 1, title: "小节编号", bpm: 74, meter: "4/4", gap: 40, keys: ["ZXCVBNM", "ASDFGHJ", "QWERTYU"],
+    tempos: [], lengths: [], voices: [{ id: "a", name: "高声部", source }, { id: "b", name: "低声部", source: "19=== | 29===" }]
+  }));
+  w.eval(fs.readFileSync(`${__dirname}/core.js`, "utf8")); w.eval(fs.readFileSync(`${__dirname}/app.js`, "utf8"));
+  await waitForDom(() => d.querySelector(".voice-gutter-label"));
+  const cards = d.querySelectorAll(".voice-card"), input = cards[0].querySelector("textarea");
+  const labels = card => [...card.querySelectorAll(".voice-gutter-label")].map(n => n.textContent);
+  assert.deepEqual(labels(cards[0]), ["01", "02", "03"]);
+  assert.deepEqual(labels(cards[1]), ["01–02"]);
+  assert.equal(cards[0].querySelector(".voice-gutter").getAttribute("aria-hidden"), "true");
+  assert.equal(input.value, source);
+  input.setSelectionRange(source.indexOf("2==="), source.indexOf("2==="));
+  input.dispatchEvent(new w.Event("keyup"));
+  assert.equal(cards[0].querySelector(".voice-gutter-label.current").textContent, "02");
+  input.scrollTop = 48; input.dispatchEvent(new w.Event("scroll"));
+  assert.equal(cards[0].querySelector(".voice-gutter-numbers").style.transform, "translateY(-48px)");
+  input.value += " | \n";
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.dispatchEvent(new w.Event("input", { bubbles: true }));
+  await waitForDom(() => cards[0].querySelectorAll(".voice-gutter-label").length === 4);
+  assert.equal(cards[0].querySelector(".voice-gutter-label.current").textContent, "04");
+  assert.equal(cards[0].querySelector(".voice-count").textContent, "3 小节 · 当前第 4 小节");
+  cards[0].querySelector(".auto-bars").click();
+  await waitForDom(() => cards[0].querySelectorAll(".voice-gutter-label").length === 3);
+  const saved = JSON.parse(w.localStorage.getItem("score-studio.project.v1"));
+  assert.equal(saved.voices[0].source, input.value);
+  assert.ok(!saved.voices[0].source.includes("01"));
+  assert.deepEqual(labels(cards[1]), ["01–02"]);
+});
+test("gutters use measured wrapped rows and recalculate on resize, then release old observers", async t => {
+  const dom = new JSDOM(fs.readFileSync(`${__dirname}/index.html`, "utf8"), {
+    url: "https://score-studio.test/", runScripts: "outside-only", pretendToBeVisual: true
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document, observers = [];
+  let width = 100;
+  Object.defineProperty(w.HTMLElement.prototype, "clientWidth", { get() { return this.tagName === "TEXTAREA" ? width : 0; } });
+  // Supply measured row rectangles: this exercises the browser-layout path which
+  // jsdom does not implement, without asserting that jsdom renders textarea wraps.
+  w.Range.prototype.getBoundingClientRect = function () {
+    const input = d.querySelector("textarea"), style = w.getComputedStyle(input);
+    const prefix = this.startContainer.textContent.slice(0, this.startOffset);
+    const row = prefix.split("\n").reduce((total, line) => total + Math.floor(line.length / (width / 10)), prefix.split("\n").length - 1);
+    return { top: (parseFloat(style.paddingTop) || 0) + row * 31.5 + 7 };
+  };
+  w.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this); }
+    observe(input) { this.input = input; }
+    disconnect() { this.disconnected = true; }
+  };
+  w.localStorage.setItem("score-studio.project.v1", JSON.stringify({
+    version: 1, title: "折行编号", bpm: 74, meter: "4/4", gap: 40, keys: ["ZXCVBNM", "ASDFGHJ", "QWERTYU"],
+    tempos: [], lengths: [], voices: [{ id: "a", name: "旋律", source: "1=== | 2=== | 3===" }]
+  }));
+  w.eval(fs.readFileSync(`${__dirname}/core.js`, "utf8")); w.eval(fs.readFileSync(`${__dirname}/app.js`, "utf8"));
+  const labels = () => [...d.querySelectorAll(".voice-gutter-label")];
+  await waitForDom(() => labels().length === 2);
+  assert.deepEqual(labels().map(n => n.textContent), ["01–02", "03"]);
+  assert.equal(d.querySelector(".voice-text-mirror").style.width, "100px");
+  width = 70; observers[0].callback();
+  await waitForDom(() => labels().length === 3);
+  assert.deepEqual(labels().map(n => n.textContent), ["01", "02", "03"]);
+  assert.equal(parseFloat(labels()[1].style.top) - parseFloat(labels()[0].style.top), 31.5);
+  const input = d.querySelector("textarea");
+  input.setSelectionRange(14, 14); input.dispatchEvent(new w.Event("select"));
+  assert.equal(d.querySelector(".voice-gutter-label.current").textContent, "03");
+  assert.equal(input.value, "1=== | 2=== | 3===");
+  d.getElementById("addVoice").click();
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(observers.filter(observer => !observer.disconnected).length, 2);
+});
 test("offline page: demo, live errors, selected export, simplification and project data", async () => {
   const errors = [];
   const dom = new JSDOM(fs.readFileSync(`${__dirname}/index.html`, "utf8"), {

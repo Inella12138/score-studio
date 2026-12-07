@@ -6,7 +6,7 @@ if (!(Test-Path -LiteralPath $compiler)) { throw '.NET Framework C# compiler not
 $exe = if ($LauncherOutput) { [IO.Path]::GetFullPath($LauncherOutput) } else { Join-Path $root 'ScoreStudio.exe' }
 New-Item -ItemType Directory -Path (Split-Path $exe -Parent) -Force | Out-Null
 if (!$SkipCompile) {
-    & $compiler /nologo /target:winexe /platform:anycpu /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:$exe /win32icon:$(Join-Path $root 'assets\app.ico') (Join-Path $PSScriptRoot 'Launcher.cs')
+    & $compiler /nologo /target:winexe /platform:anycpu /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Runtime.Serialization.dll /out:$exe /win32icon:$(Join-Path $root 'assets\app.ico') (Join-Path $PSScriptRoot 'Launcher.cs') (Join-Path $PSScriptRoot 'AppVersion.cs') (Join-Path $PSScriptRoot 'UpdateChecker.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
 } elseif (!(Test-Path -LiteralPath $exe)) { throw 'Cannot skip compilation: existing EXE is missing.' }
 $nodePath = (Get-Command node.exe -ErrorAction Stop).Source

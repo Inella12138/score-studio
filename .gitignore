@@ -6,3 +6,4 @@ bin/
 *.tmp
 artifacts/
 /scores/*.exports/
+/ScoreStudio-preview.exe

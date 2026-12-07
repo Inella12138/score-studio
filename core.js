@@ -71,14 +71,18 @@
     return { halves: Math.max(0, Math.ceil(-Math.log2(duration))), dots: 0,
       extensions: Math.max(0, Math.floor(duration) - 1), exactDuration: duration };
   }
+  function stripComments(source) {
+    // Preserve offsets and line breaks for cursor positions and parser diagnostics.
+    return source.replace(/\/\/[^\r\n]*/g, text => " ".repeat(text.length));
+  }
   function normalizeBreaths(text) {
-    return text.replace(/([^\s|])(\s*(?:\|\s*)?)\x60\s*(?=[0-7\[<(~{])/g,
-      (_, previous, boundary) => previous + String.fromCharCode(96) + boundary);
+    return text.replace(/([^\s|])(\s*(?:\|\s*)?)\x60(\s*)(?=[0-7\[<(~{])/g,
+      (_, previous, boundary, spacing) => previous + String.fromCharCode(96) + boundary + spacing);
   }
   function parseBar(text, depth = 0) {
     if (depth > 4) fail("时值分组最多嵌套四层");
     // Accept a breath typed before the next note; normalize it onto the preceding note.
-    text = normalizeBreaths(text);
+    text = normalizeBreaths(stripComments(text));
     let i = 0;
     const notes = [];
     const skip = () => { while (/\s/.test(text[i] || "") && i < text.length) i++; };
@@ -221,7 +225,7 @@
     return notes;
   }
   function splitBars(source) {
-    const bars = source.replace(/\r/g, "").split("|");
+    const bars = stripComments(source).replace(/\r/g, "").split("|");
     if (bars.length > 1 && !bars[0].trim()) bars.shift();
     if (bars.length > 1 && !bars[bars.length - 1].trim()) bars.pop();
     return bars;
@@ -299,15 +303,25 @@
   function autoBars(project, source) {
     validateProject(project);
     if (typeof source !== "string" || source.length > 200000) fail("声部内容过长或格式无效");
-    const normalized = normalizeBreaths(source);
+    const original = source.replace(/\r\n?/g, "\n");
+    const comments = [...original.matchAll(/\/\/[^\n]*/g)].map(match => ({ at: match.index, text: match[0] }));
+    const normalized = normalizeBreaths(stripComments(original));
+    let segmentStart = 0;
     const notes = normalized.includes("&") ? splitBars(normalized).flatMap(segment => {
+      const offset = normalized.indexOf(segment, segmentStart);
+      segmentStart = offset + segment.length + 1;
       const branches = parallelParts(segment);
-      return branches ? [{ parallelBranches: branches }] : parseBar(segment);
+      return branches ? [{ parallelBranches: branches, at: offset + segment.search(/\S/) }] :
+        parseBar(segment).map(note => ({ ...note, at: offset + note.at }));
     }) : parseBar(normalized.replace(/\|/g, " "));
     if (!notes.length) fail("请先输入音符");
     const settings = settingsTimeline(project, 10000);
     const bars = [];
-    let bar = [], index = 1, used = 0, splits = 0;
+    let bar = [], index = 1, used = 0, splits = 0, commentIndex = 0;
+    const addCommentsBefore = at => {
+      while (commentIndex < comments.length && comments[commentIndex].at < at)
+        bar.push(comments[commentIndex++].text + "\n");
+    };
     const capacity = () => {
       if (index > 10000) fail("自动分小节最多支持 10000 小节");
       return settings[index - 1].duration;
@@ -330,7 +344,7 @@
       bars.push(compact.join(" ")); bar = []; used = 0; index++;
     };
     const add = (token, duration) => {
-      const formatted = token.replace(/\[([^\]]*)\]/g, (_, inner) => {
+      const formatted = token.replace(/\s+/g, " ").replace(/\[([^\]]*)\]/g, (_, inner) => {
         const pitches = inner.match(/[1-7][90]?/g);
         return `[${pitches.join(" ")}]`;
       });
@@ -358,6 +372,7 @@
     }
     for (let i = 0; i < notes.length; i++) {
       const n = notes[i];
+      addCommentsBefore(n.at);
       if (n.parallelBranches) {
         if (used > EPS) fail(`并行块前的第 ${index} 小节尚未填满，请先补齐或设置特殊长度`);
         const formatted = n.parallelBranches.map((branch, branchIndex) => {
@@ -382,16 +397,22 @@
       }
       splits++;
     }
-    const missing = bar.length ? capacity() - used : 0;
-    if (bar.length) finish();
-    const formatted = bars.map((text, i) => text + (i < bars.length - 1 ? " |" : "")).join("\n");
+    // Comments within a chord, tuplet or parallel block move after that complete
+    // construct. Trailing comments never create a new empty measure.
+    const missing = used > EPS ? capacity() - used : 0;
+    let footer = "";
+    if (used > EPS) {
+      addCommentsBefore(Infinity);
+      finish();
+    } else footer = comments.slice(commentIndex).map(comment => comment.text).join("\n");
+    const formatted = bars.map((text, i) => text + (i < bars.length - 1 ? " |" : "")).join("\n") + (footer ? "\n" + footer : "");
     if (formatted.length > 200000) fail("分小节后的文本过长，请分段处理");
     return { source: formatted, count: bars.length, missing, splits };
   }
   function compile(project) {
     const errors = [], warnings = [], voices = [], bars = [];
     try { validateProject(project); } catch (e) { return { errors: [{ message: e.message }], warnings, voices, bars }; }
-    const texts = project.voices.map(v => splitBars(normalizeBreaths(v.source)));
+    const texts = project.voices.map(v => splitBars(normalizeBreaths(stripComments(v.source))));
     const count = Math.max(...texts.map(b => b.length));
     if (count > 10000) return { errors: [{ message: "曲谱最多支持 10000 小节" }], warnings, voices, bars };
     const timeline = settingsTimeline(project, count);
@@ -585,7 +606,7 @@ if !A_IsAdmin {
     ExitApp
 }
 ; 简谱工坊生成。BPM 以四分音符为一拍；计时单位为毫秒。
-; Ctrl+Enter 开始；Ctrl+Win+P 暂停/继续；Ctrl+Win+Esc 停止并释放琴键。
+; Ctrl+Enter 开始；Ctrl+Win+P 暂停/继续；Ctrl+\` 停止并释放琴键；Ctrl+T 打开定时面板。
 ; 请先让钢琴窗口获得焦点。系统定时不提供跨机器自动校时。
 SendMode "Input"
 Persistent
@@ -613,8 +634,9 @@ if ScheduledTime != ""
 ^Enter::StartPlayback()
 ^NumpadEnter::StartPlayback()
 ^#p::TogglePause()
-^#t::OpenSchedulePanel()
-^#Esc::StopPlayback()
+^t::OpenSchedulePanel()
+; SC029 是 Esc 下方的反引号键。
+^SC029::StopPlayback()
 
 OpenSchedulePanel(*) {
     global Running, SchedulePanel, SchedulePicker, ScheduleStatus, ScheduleNodeButtons
@@ -705,7 +727,7 @@ ArmSchedule(*) {
     RefreshScheduleStatus()
     SchedulePanel.Hide()
     SetTimer RefreshScheduleNodes, 0
-    ToolTip "定时已准备，请切回钢琴窗口。Ctrl+Win+Esc 可取消。"
+    ToolTip "定时已准备，请切回钢琴窗口。Ctrl+\` 可取消。"
     SetTimer ClearNotice, -3000
 }
 
@@ -845,7 +867,7 @@ ReleaseOnExit(*) {
 }
 `;
   }
-  const api = { DEFAULT_KEYS, parseBar, splitBars, validateProject, compile, makeEvents, ahk, fraction, pretty, beamDepth, beamGroups, autoBars, barSettings };
+  const api = { DEFAULT_KEYS, stripComments, parseBar, splitBars, validateProject, compile, makeEvents, ahk, fraction, pretty, beamDepth, beamGroups, autoBars, barSettings };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ScoreCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

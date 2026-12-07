@@ -55,6 +55,20 @@ test("exports immutable local script pairs using core ordering and score voice o
   assert.equal(new Set(artifacts.map(a => a.id)).size, 3);
   assert.ok(artifacts.some(a => a.id === duplicate.metadata.id));
 });
+test("desktop saves comments in scores while exporting only musical content", async t => {
+  const { root, library, project, request } = await fixture(t);
+  const annotated = { ...project, voices: project.voices.map(v => ({
+    ...v, source: `// 保存此备注 | [999] &\n${v.source} // 结束 |`
+  })) };
+  const saved = await library.save(request.name, annotated, request.expectedSha);
+  assert.deepEqual((await library.read(saved.name)).project, annotated);
+  for (const mode of ["tap", "hold"]) {
+    const result = await library.artifacts.export({ ...request, mode, project: annotated, expectedSha: saved.sha });
+    const plain = C.ahk(project, C.makeEvents(project, C.compile(project), request.selected, mode), request.options);
+    assert.equal(result.script, "\uFEFF" + plain);
+    assert.equal(await fs.readFile(path.join(root, result.metadata.relativePath), "utf8"), result.script);
+  }
+});
 test("library enriches songs and computes stale status without changing stored metadata", async t => {
   const { root, library, request, project } = await fixture(t);
   const { metadata } = await library.artifacts.export(request);

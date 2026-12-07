@@ -20,6 +20,8 @@
   let homeFiles = [], homeFilter = "all", selectedSong = null, artifactPreview = null;
   const expandedSongs = new Set();
   let lastSavedProject = null, songOpenSequence = 0, libraryReadSequence = 0, sidebarCollapsed = false;
+  const voiceGutters = new WeakMap();
+  let voiceEditorCleanup = [];
   const desktop = location.hostname === "127.0.0.1" && /^http:$/.test(location.protocol);
   let desktopToken = "";
   let managedWindow = false;
@@ -120,15 +122,93 @@
   function updateVoicePosition(input) {
     const output = input.closest(".voice-card")?.querySelector(".voice-count");
     if (!output) return;
-    const source = input.value, cursor = input.selectionStart;
+    const source = C.stripComments(input.value), cursor = input.selectionStart;
     const count = source.trim() ? C.splitBars(source).length : 0;
     let current = 1 + (source.slice(0, cursor).match(/\|/g) || []).length;
     // An optional opening bar line does not create an extra measure.
     const opening = /^\s*\|/.exec(source);
     if (opening && cursor >= opening[0].length) current--;
     output.textContent = `${count} 小节 · 当前第 ${Math.max(1, current)} 小节`;
+    voiceGutters.get(input)?.refresh(Math.max(1, current));
+  }
+  function createVoiceEditor(input) {
+    const editor = el("div", "voice-editor"), gutter = el("div", "voice-gutter");
+    const numbers = el("div", "voice-gutter-numbers"), mirror = el("div", "voice-text-mirror");
+    gutter.setAttribute("aria-hidden", "true"); mirror.setAttribute("aria-hidden", "true");
+    gutter.title = "小节编号；同一显示行有多个小节时显示编号范围。";
+    gutter.append(numbers); editor.append(gutter, input, mirror);
+    let frame = 0, current = 1, previousSource = null, previousWidth = -1, previousFont = "", labels = [];
+    const syncScroll = () => { numbers.style.transform = `translateY(${-input.scrollTop}px)`; };
+    const markCurrent = () => labels.forEach(label => {
+      label.classList.toggle("current", current >= Number(label.dataset.first) && current <= Number(label.dataset.last));
+    });
+    function layout() {
+      frame = 0;
+      if (!input.isConnected) return;
+      const style = getComputedStyle(input), font = style.font + "|" + style.lineHeight + "|" + style.padding;
+      if (previousSource === input.value && previousWidth === input.clientWidth && previousFont === font) {
+        markCurrent(); syncScroll(); return;
+      }
+      const source = C.stripComments(input.value), parts = source.split("|"), starts = [];
+      let offset = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const text = parts[i], at = text.search(/\S/);
+        if (!(i === 0 && parts.length > 1 && at === -1))
+          starts.push({ number: starts.length + 1, at: at < 0 ? offset + text.length : offset + at, empty: at < 0 });
+        offset += text.length + 1;
+      }
+      gutter.style.flexBasis = `${Math.max(2, String(starts.length).length) * 14 + 22}px`;
+      // Match the textarea's actual text width, excluding its vertical scrollbar.
+      // A single text node lets Range measure wrapped rows without inserting markers
+      // that could change wrapping or the text the user copies.
+      Object.assign(mirror.style, {
+        width: `${input.clientWidth}px`, font: style.font, lineHeight: style.lineHeight,
+        padding: style.padding, letterSpacing: style.letterSpacing, tabSize: style.tabSize,
+        wordBreak: style.wordBreak, direction: style.direction
+      });
+      mirror.textContent = input.value + "\u200b";
+      const node = mirror.firstChild, mirrorTop = mirror.getBoundingClientRect().top;
+      const lineHeight = parseFloat(style.lineHeight) || 31.5, paddingTop = parseFloat(style.paddingTop) || 0;
+      const rows = new Map(), range = document.createRange();
+      for (const start of starts) {
+        let row;
+        if (input.clientWidth && typeof range.getBoundingClientRect === "function") {
+          range.setStart(node, start.at); range.setEnd(node, start.at + 1);
+          row = Math.max(0, Math.floor((range.getBoundingClientRect().top - mirrorTop - paddingTop) / lineHeight + .01));
+        } else row = input.value.slice(0, start.at).split("\n").length - 1;
+        const existing = rows.get(row);
+        if (existing) { existing.last = start.number; existing.empty &&= start.empty; }
+        else rows.set(row, { first: start.number, last: start.number, empty: start.empty });
+      }
+      labels = [...rows].map(([row, group]) => {
+        const first = String(group.first).padStart(2, "0"), last = String(group.last).padStart(2, "0");
+        const label = el("span", `voice-gutter-label${group.empty ? " empty" : ""}`, group.first === group.last ? first : `${first}–${last}`);
+        label.dataset.first = group.first; label.dataset.last = group.last;
+        label.style.top = `${paddingTop + row * lineHeight}px`; label.style.lineHeight = `${lineHeight}px`;
+        label.title = group.first === group.last ? `第 ${group.first} 小节${group.empty ? "（待输入）" : ""}` : `第 ${group.first}～${group.last} 小节位于同一显示行`;
+        return label;
+      });
+      numbers.replaceChildren(...labels);
+      previousSource = input.value; previousWidth = input.clientWidth; previousFont = font;
+      markCurrent(); syncScroll();
+    }
+    const refresh = number => {
+      if (number !== undefined) current = number;
+      markCurrent();
+      if (!frame) frame = requestAnimationFrame(layout);
+    };
+    input.addEventListener("scroll", syncScroll);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => refresh()) : null;
+    observer?.observe(input);
+    voiceGutters.set(input, { refresh });
+    voiceEditorCleanup.push(() => {
+      if (frame) cancelAnimationFrame(frame);
+      observer?.disconnect(); voiceGutters.delete(input);
+    });
+    return editor;
   }
   function renderVoices() {
+    voiceEditorCleanup.forEach(cleanup => cleanup()); voiceEditorCleanup = [];
     $("voices").replaceChildren();
     project.voices.forEach((voice, index) => {
       const card = el("section", "voice-card"), head = el("div", "voice-head");
@@ -179,8 +259,8 @@
       };
       head.insertBefore(auto, remove); head.insertBefore(undo, remove);
       const hint = el("div", "voice-hint");
-      hint.append(el("span", "", "用 | 划分小节 · 换行仅用于排版"), el("small", "voice-count"));
-      card.append(head, input, hint); $("voices").append(card);
+      hint.append(el("span", "", "用 | 划分小节 · // 写行注释"), el("small", "voice-count"));
+      card.append(head, createVoiceEditor(input), hint); $("voices").append(card);
       updateVoicePosition(input);
     });
   }
@@ -351,8 +431,10 @@
         const input = document.querySelector(`textarea[data-voice="${issue.voice}"]`);
         if (!input) return;
         input.focus();
-        const parts = input.value.split("|"), offset = parts.slice(0, issue.bar).reduce((n, s) => n + s.length + 1, 0);
-        input.setSelectionRange(offset, offset + (parts[issue.bar]?.length || 0));
+        const parts = C.stripComments(input.value).split("|");
+        const part = issue.bar + (parts.length > 1 && !parts[0].trim() ? 1 : 0);
+        const offset = parts.slice(0, part).reduce((n, s) => n + s.length + 1, 0);
+        input.setSelectionRange(offset, offset + (parts[part]?.length || 0));
       };
       target.append(item);
     });
@@ -600,7 +682,10 @@
   };
   $("zoom").oninput = () => { $("score").style.setProperty("--scale", Number($("zoom").value) / 100); renderScore(); };
   let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderScore, 160); });
+  window.addEventListener("resize", () => {
+    document.querySelectorAll(".voice-card textarea").forEach(input => voiceGutters.get(input)?.refresh());
+    clearTimeout(resizeTimer); resizeTimer = setTimeout(renderScore, 160);
+  });
   window.addEventListener("beforeunload", persist);
   async function showLibrary() {
     const request = ++libraryReadSequence;

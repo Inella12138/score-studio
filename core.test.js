@@ -7,6 +7,62 @@ function project(sources, extra = {}) {
     tempos: [], lengths: [], voices: sources.map((source, i) => ({ id: String(i), name: `声部${i}`, source })), ...extra };
 }
 const build = (p, mode = "tap", selected = p.voices.map(v => v.id)) => C.makeEvents(p, C.compile(p), selected, mode);
+test("line comments are ignored by parsing, measure boundaries, timing and both export modes", () => {
+  const clean = "1 2 3 4 | 5=== | ~5===";
+  const source = "// 前奏 | [999] & `\r\n1 2 // 暂时不弹 777 |||\r\n3 4 | // 下一小节\r\n5=== | // 长音\r\n~5=== // 结束 |";
+  const p = project([source]), plain = project([clean]);
+  assert.equal(C.compile(p).errors.length, 0);
+  assert.equal(C.compile(p).bars.length, 3);
+  assert.equal(C.splitBars(source).length, 3);
+  assert.equal(C.stripComments(source).length, source.length);
+  assert.equal(C.parseBar("1// [ ] ( & | 99").length, 1);
+  for (const mode of ["tap", "hold"]) {
+    assert.deepEqual(build(p, mode).events, build(plain, mode).events);
+    assert.equal(C.ahk(p, build(p, mode)), C.ahk(plain, build(plain, mode)));
+  }
+  assert.equal(p.voices[0].source, source, "compilation must not alter saved source");
+  assert.throws(() => C.parseBar("1 / 2"));
+});
+test("comments within notation groups and around breaths do not introduce notes or branch separators", () => {
+  const b = String.fromCharCode(96);
+  const pairs = [
+    ["[1// chord | &\n3 5]=== | (1// triplet & }\n2 3) 0==", "[135]=== | (123) 0=="],
+    ["{1 2 // group | &\n3 4}- 0=", "{1234}- 0="],
+    ["{1=== // first lane | }\n& 19===} | 0===", "{1=== & 19===} | 0==="],
+    [`1=== | // ignore ${b} 7=== & |\n${b} 2===`, `1===${b} | 2===`],
+    ["1. // dotted\n2- 3 4", "1. 2- 3 4"]
+  ];
+  for (const [source, clean] of pairs) {
+    const p = project([source]), expected = project([clean]);
+    assert.equal(C.compile(p).errors.length, 0, source);
+    for (const mode of ["tap", "hold"])
+      assert.deepEqual(build(p, mode).events, build(expected, mode).events, source);
+  }
+});
+test("automatic measure formatting retains every comment and musical timing without adding comment-only measures", () => {
+  const b = String.fromCharCode(96);
+  const sources = [
+    "// 开头\n1 2 // 中间 | & }\n3 4 // 尾部",
+    "1=== // 第一小节\n2=== // 末尾",
+    "// 开头\r\n1=== |\r\n// 新段落 |\r\n2=== |\r\n// 结尾 ||",
+    "{1 2 // 共用时值\n3 4}- 0= // 尾部",
+    "[1// 和弦\n3 5]=== | (1// 三连音\n2 3) 0== // 尾部",
+    "// 并行前\n{1=== // 高声部 | & }\n& 19===} | // 并行后\n2=== // 末尾",
+    "0== 1==== // 跨小节长音",
+    `1=== | // 换气前\n${b} 2=== // 结束`
+  ];
+  for (const source of sources) {
+    const p = project([source]), result = C.autoBars(p, source);
+    const expected = project([C.autoBars(p, C.stripComments(source)).source]);
+    const before = source.match(/\/\/[^\r\n]*/g), after = result.source.match(/\/\/[^\r\n]*/g);
+    assert.deepEqual(after, before, source);
+    assert.equal(C.splitBars(result.source).length, result.count, result.source);
+    for (const mode of ["tap", "hold"])
+      assert.deepEqual(build(project([result.source]), mode).events, build(expected, mode).events, result.source);
+    assert.equal(C.autoBars(p, result.source).source, result.source, "comment formatting should be idempotent");
+  }
+  assert.throws(() => C.autoBars(project(["0==="]), "// 没有音符 | & 123"), /请先输入音符/);
+});
 test("whole-measure parallel branches match independent voices without shifting later bars", () => {
   const source = "1 2 3 4 | { 1= 3= & 19 59 39 59 } | 5 6 7 1";
   const p = project([source]), c = C.compile(p);
@@ -214,10 +270,10 @@ test("sub-millisecond hold duration never quantizes into up before down", () => 
 });
 test("AHK output includes cleanup, clock scheduling, pause and absolute event timings", () => {
   const p = project(["[135]==="]), output = C.ahk(p, build(p, "hold"), { schedule: "20261029203000" });
-  for (const text of ["#Requires AutoHotkey v2.0", "QueryPerformanceCounter", "OnExit ReleaseOnExit", 'ScheduledTime := "20261029203000"', '[2000, "up", "adg"]', "^#Esc::StopPlayback()"]) assert.ok(output.includes(text), text);
+  for (const text of ["#Requires AutoHotkey v2.0", "QueryPerformanceCounter", "OnExit ReleaseOnExit", 'ScheduledTime := "20261029203000"', '[2000, "up", "adg"]', "^SC029::StopPlayback()"]) assert.ok(output.includes(text), text);
   assert.ok(output.includes("if !A_IsAdmin"));
   assert.ok(output.includes("Run '*RunAs"));
-  for (const text of ["^#t::OpenSchedulePanel()", "SchedulePicker.Value := A_Now", "SetScheduleOffset.Bind(30)", "SetScheduleOffset.Bind(60)", "SetScheduleOffset.Bind(300)", "DateAdd(A_Now, seconds", "if target <= A_Now", "SchedulePanel.Hide()", "RefreshScheduleStatus()"])
+  for (const text of ["^t::OpenSchedulePanel()", "SchedulePicker.Value := A_Now", "SetScheduleOffset.Bind(30)", "SetScheduleOffset.Bind(60)", "SetScheduleOffset.Bind(300)", "DateAdd(A_Now, seconds", "if target <= A_Now", "SchedulePanel.Hide()", "RefreshScheduleStatus()"])
     assert.ok(output.includes(text), text);
   for (const text of ["BuildScheduleNodeTimes(now)", "5 - Mod(seconds, 5)", "Loop 24", "SelectScheduleNode.Bind(A_Index)", "SchedulePicker.Value := target", "SetTimer RefreshScheduleNodes, 1000", "SetTimer RefreshScheduleNodes, 0"])
     assert.ok(output.includes(text), text);
@@ -227,6 +283,20 @@ test("AHK output includes cleanup, clock scheduling, pause and absolute event ti
   assert.ok(C.ahk(p, build(p), { startDelay: 1.5 }).includes("StartDelayMs := 1500"));
   assert.throws(() => C.ahk(p, build(p), { startDelay: -1 }));
   assert.throws(() => C.ahk(p, build(p), { schedule: 'bad"' }));
+});
+test("tap and hold exports use Ctrl+backtick to stop and Ctrl+T to schedule with matching guidance", () => {
+  const p = project(["1==="]);
+  for (const mode of ["tap", "hold"]) {
+    const output = C.ahk(p, build(p, mode));
+    assert.match(output, /^\^SC029::StopPlayback\(\)$/m);
+    assert.match(output, /^\^t::OpenSchedulePanel\(\)$/m);
+    assert.match(output, /^\^#p::TogglePause\(\)$/m);
+    assert.ok(output.includes("Ctrl+` 停止并释放琴键；Ctrl+T 打开定时面板"));
+    assert.ok(output.includes("Ctrl+` 可取消。"));
+    assert.ok(!output.includes("^#Esc::"));
+    assert.ok(!output.includes("^#t::"));
+    assert.ok(!output.includes("Ctrl+Win+Esc"));
+  }
 });
 test("shared duration groups are equivalent to explicit suffixes, including chords and octaves", () => {
   const compact = project(["{12345671}- | {[193959] 5 10 0}-- 0=="]);
