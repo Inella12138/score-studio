@@ -133,7 +133,7 @@
   <input id="fileInput" type="file" accept=".json,application/json" hidden>
   <dialog id="libraryDialog">
     <form method="dialog" class="dialog-head"><h2>本地曲库</h2><button aria-label="关闭曲库">✕</button></form>
-    <div class="dialog-body"><p class="muted">曲谱保存在 EXE 旁的 scores 文件夹。更新免登录；上传需 GitHub 授权。</p><p class="git-install-help">还没有 Git？<a href="https://git-scm.com/install/windows" target="_blank" rel="noopener noreferrer">下载 Git for Windows（官方网站）↗</a><br><small>安装时保留 Git Credential Manager，安装完成后重新启动本应用，再点“GitHub 登录”。只更新曲库不需要安装 Git。</small></p><div id="libraryFiles"></div><p id="libraryStatus" role="status"></p></div>
+      <div class="dialog-body"><p class="muted">曲谱保存在 EXE 旁的 scores 文件夹。更新优先使用已登录的 GitHub 账号，未登录也可以下载公开曲谱。上传需要 GitHub 授权。</p><p class="git-install-help">还没有 Git？<a href="https://git-scm.com/install/windows" target="_blank" rel="noopener noreferrer">下载 Git for Windows（官方网站）↗</a><br><small>安装时保留 Git Credential Manager，安装完成后重新启动本应用，再点“GitHub 登录”。只更新曲库不需要安装 Git。</small></p><div id="libraryFiles"></div><p id="libraryStatus" role="status"></p></div>
     <div class="dialog-foot"><button id="githubLogin">GitHub 登录</button></div>
   </dialog>
   <dialog id="uploadDialog">

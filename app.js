@@ -720,7 +720,7 @@
     };
     $("updateLibrary").onclick = async () => {
       $("updateLibrary").disabled = true;
-      $("libraryDialog").showModal(); $("libraryStatus").textContent = "正在免登录更新曲库…";
+      $("libraryDialog").showModal(); $("libraryStatus").textContent = "正在更新曲库，优先使用已登录的 GitHub 账号…";
       try {
         const r = await libraryApi("update", {}); await showLibrary();
         $("libraryStatus").textContent = `下载 ${r.downloaded.length} 首，冲突 ${r.conflicts.length} 首。${r.message}${r.conflicts.length ? "：" + r.conflicts.join("、") : ""}`;

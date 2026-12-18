@@ -85,8 +85,11 @@ test("Windows case-insensitive names cannot create a remote library collision", 
 });
 test("anonymous update preserves local edits and saves both sides of true conflicts", async t => {
   const { library, state, root } = await fixture(t);
+  const credential = library.remote.credential;
+  library.remote.credential = async () => { throw new Error("Git unavailable"); };
   state.files.set("a.score.json", data("remote initial"));
   let r = await library.update(); assert.equal(r.downloaded.length, 1);
+  assert.match(r.message, /公开曲库/);
   const local = await library.read("a.score.json");
   await library.save("a.score.json", JSON.parse(data("local edited")), local.sha);
   r = await library.update(); assert.equal(r.conflicts.length, 0);
@@ -95,7 +98,63 @@ test("anonymous update preserves local edits and saves both sides of true confli
   r = await library.update(); assert.deepEqual(r.conflicts, ["a.score.json"]);
   assert.equal((await library.read("a.score.json")).project.title, "local edited");
   assert.equal((await fs.readdir(path.join(root, ".local", "conflicts"))).length, 1);
+  library.remote.credential = credential;
   await assert.rejects(() => library.prepare(), /远程已修改/);
+});
+test("saved GitHub credentials are used for both metadata and score downloads, never returned", async t => {
+  const { library, state } = await fixture(t);
+  const seen = [], remote = library.remote;
+  state.files.set("song.score.json", data("one"));
+  for (const method of ["snapshot", "blob"]) {
+    const original = remote[method];
+    remote[method] = async (...args) => {
+      assert.equal(args.at(-1), state.token);
+      seen.push(method);
+      return original(...args);
+    };
+  }
+  const r = await library.update();
+  assert.deepEqual(seen, ["snapshot", "blob"]);
+  assert.match(r.message, /已使用 GitHub 账号/);
+  assert.ok(!JSON.stringify([r, await library.state()]).includes(state.token));
+});
+test("a limit partway through an authenticated sync restarts staging with a single public revision", async t => {
+  const { library, state } = await fixture(t);
+  const { snapshot, blob } = library.remote;
+  state.files.set("a.score.json", data("first snapshot"));
+  state.files.set("b.score.json", data("second file"));
+  library.remote.snapshot = async token => {
+    if (!token) {
+      state.files.delete("a.score.json");
+      state.head = "public revision";
+    }
+    return snapshot(token);
+  };
+  library.remote.blob = async (sha, token) => {
+    if (token && sha === gitSha(state.files.get("b.score.json"))) {
+      throw Object.assign(new Error("rate limit"), { status: 403, rateLimited: true });
+    }
+    return blob(sha, token);
+  };
+  const result = await library.update();
+  assert.deepEqual(result.downloaded, ["b.score.json"]);
+  assert.match(result.message, /账号请求已达上限/);
+  assert.equal((await library.state()).head, "public revision");
+  assert.equal((await library.list()).length, 1);
+});
+test("expired credentials allow public sync but a bad score checksum never downgrades authentication", async t => {
+  const { library, state } = await fixture(t);
+  const { snapshot } = library.remote;
+  library.remote.snapshot = async token => {
+    if (token) throw Object.assign(new Error("bad token"), { status: 401 });
+    return snapshot(token);
+  };
+  assert.match((await library.update()).message, /登录已失效/);
+  state.files.set("song.score.json", data("valid"));
+  library.remote.snapshot = snapshot;
+  library.remote.blob = async (_, token) => token ? data("corrupt") : data("valid");
+  await assert.rejects(library.update(), /校验失败/);
+  assert.deepEqual(await library.list(), []);
 });
 test("upload requires review then uses one atomic non-forced commit; stale reviews cannot overwrite", async t => {
   const { library, state } = await fixture(t);

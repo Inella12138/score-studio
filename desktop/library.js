@@ -67,23 +67,41 @@ class Library {
       return { name, sha: gitSha(data) };
     });
   }
+  async stageUpdate(token) {
+    const snapshot = await this.remote.snapshot(token), state = await this.state(), local = new Map((await this.files()).map(f => [f.name, f]));
+    const staged = [];
+    const caseNames = new Set();
+    for (const entry of snapshot.files) {
+      const name = safeName(entry.path.slice(7)), current = local.get(name);
+      if (caseNames.has(name.toLowerCase())) throw new Error("远程有仅大小写不同的同名曲谱，请先处理命名冲突");
+      caseNames.add(name.toLowerCase());
+      if (!current && [...local.keys()].some(n => n.toLowerCase() === name.toLowerCase())) throw new Error("本地与远程曲谱名称仅大小写不同，请先统一名称");
+      if (current?.sha === entry.sha) { state.base[name] = entry.sha; continue; }
+      if (current && state.base[name] === entry.sha) continue; // Remote unchanged; keep local edits.
+      const data = await this.remote.blob(entry.sha, token);
+      if (gitSha(data) !== entry.sha) throw new Error("远程曲谱校验失败");
+      validate(data);
+      staged.push({ name, data, sha: entry.sha, conflict: !!current && current.sha !== state.base[name] });
+    }
+    return { snapshot, state, staged };
+  }
   async update() {
     return this.exclusive(async () => {
-      const snapshot = await this.remote.snapshot(), state = await this.state(), local = new Map((await this.files()).map(f => [f.name, f]));
-      const downloaded = [], conflicts = [], staged = [];
-      const caseNames = new Set();
-      for (const entry of snapshot.files) {
-        const name = safeName(entry.path.slice(7)), current = local.get(name);
-        if (caseNames.has(name.toLowerCase())) throw new Error("远程有仅大小写不同的同名曲谱，请先处理命名冲突");
-        caseNames.add(name.toLowerCase());
-        if (!current && [...local.keys()].some(n => n.toLowerCase() === name.toLowerCase())) throw new Error("本地与远程曲谱名称仅大小写不同，请先统一名称");
-        if (current?.sha === entry.sha) { state.base[name] = entry.sha; continue; }
-        if (current && state.base[name] === entry.sha) continue; // Remote unchanged; keep local edits.
-        const data = await this.remote.blob(entry.sha);
-        if (gitSha(data) !== entry.sha) throw new Error("远程曲谱校验失败");
-        validate(data);
-        staged.push({ name, data, sha: entry.sha, conflict: !!current && current.sha !== state.base[name] });
+      // Use Git's noninteractive credential lookup. Never expose the token to the page.
+      let token;
+      try { token = await this.remote.credential?.(); } catch { /* Public downloads do not require Git. */ }
+      let source = token ? "已使用 GitHub 账号更新。" : "已通过公开曲库更新。";
+      let batch;
+      try {
+        batch = await this.stageUpdate(token);
+      } catch (error) {
+        if (!token || (!error.rateLimited && error.status !== 401)) throw error;
+        // Restart before any writes so that two revisions cannot get mixed.
+        batch = await this.stageUpdate();
+        source = error.rateLimited ? "账号请求已达上限，已通过公开曲库更新。" :
+          "GitHub 登录已失效，已通过公开曲库更新。可重新登录。";
       }
+      const { snapshot, state, staged } = batch, downloaded = [], conflicts = [];
       for (const item of staged) {
         if (item.conflict) {
           const dest = path.join(this.root, ".local", "conflicts", `${Date.now()}-${crypto.randomUUID()}-${item.name}`);
@@ -94,7 +112,7 @@ class Library {
       }
       state.head = snapshot.head;
       await atomic(this.stateFile, JSON.stringify(state, null, 2));
-      return { downloaded, conflicts, message: conflicts.length ? "有同名曲谱双方都已修改：本地保留，远程副本放在 .local/conflicts，请比较后另存；上传已阻止冲突覆盖。" : "曲库已更新，本地未上传修改保留。远程删除不会删除本地曲谱。" };
+      return { downloaded, conflicts, message: source + (conflicts.length ? "本地修改已保留，远程副本放在 .local/conflicts，请比较后另存。已阻止冲突覆盖。" : "本地未上传修改已保留。远程删除不会删除本地曲谱。") };
     });
   }
   async prepare() {
