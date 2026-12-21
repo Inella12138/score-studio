@@ -502,10 +502,20 @@
     finish();
     return groups;
   }
-  function makeEvents(project, compiled, selected, mode) {
+  function makeEvents(project, compiled, selected, mode, range = {}) {
     const errors = compiled.errors.slice(), warnings = compiled.warnings.slice(), events = [], intervals = [];
     if (!["tap", "hold"].includes(mode)) errors.push({ message: "未知演奏模式" });
     if (errors.length) return { errors, warnings, events };
+    const { first = 1, last = compiled.bars.length, speed = 1 } = range;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > compiled.bars.length ||
+        !Number.isFinite(speed) || speed < 0.5 || speed > 2) {
+      errors.push({ message: "起止小节或演奏倍速无效" });
+      return { errors, warnings, events };
+    }
+    const offset = compiled.bars[first - 1].ms;
+    const stopBeat = compiled.bars[last]?.beat ?? compiled.totalBeats;
+    const duration = ((compiled.bars[last]?.ms ?? compiled.totalMs) - offset) / speed;
+    const timeAt = beat => (compiled.timeAt(beat) - offset) / speed;
     const modeTimeline = ruleTimeline(project.modes || [], "modes", compiled.bars.length).map(r => r?.mode ?? mode);
     const modeEnds = [];
     for (let i = modeTimeline.length - 1; i >= 0; i--)
@@ -520,14 +530,15 @@
     if (!chosen.length) errors.push({ message: "请至少选择一个声部" });
     if (errors.length) return { errors, warnings, events };
     for (const voice of chosen) for (const note of voice.notes) {
+      if (note.bar < first - 1 || note.bar >= last) continue;
       const noteMode = modeTimeline[note.bar];
       const boundaryTie = note.tie && Math.abs(note.start - compiled.bars[note.bar].beat) < EPS &&
-        note.bar > 0 && modeTimeline[note.bar - 1] !== noteMode;
+        (note.bar === first - 1 || (note.bar > 0 && modeTimeline[note.bar - 1] !== noteMode));
       if (note.tie && !boundaryTie || !note.keys.length) continue;
       const chainRoot = note.tieRoot || note;
       const intendedEnd = chainRoot.sustainEnd || note.end;
-      const cappedEnd = Math.min(intendedEnd, modeEnds[note.bar]);
-      const start = compiled.timeAt(note.start), end = compiled.timeAt(cappedEnd);
+      const cappedEnd = Math.min(intendedEnd, modeEnds[note.bar], stopBeat);
+      const start = timeAt(note.start), end = timeAt(cappedEnd);
       let keys = note.keys;
       if (noteMode === "hold") {
         if (note.ornament || note.grace?.length) {
@@ -552,7 +563,7 @@
           sequence = [keys[0], next, keys[0]];
         }
         const actualGap = note.grace?.length ? note.graceGap ?? Number(project.gap) : gap;
-        if ((sequence.length - 1) * actualGap >= compiled.timeAt(note.end) - start - EPS) {
+        if ((sequence.length - 1) * actualGap >= timeAt(note.end) - start - EPS) {
           errors.push({ voice: note.voice, bar: note.bar, message: `${voice.name}：${note.source} 的装饰音排不开，请减小间隔或延长时值` });
           continue;
         }
@@ -582,7 +593,7 @@
       if (prev && prev.t === e.t && prev.type === e.type) prev.keys = [...new Set(prev.keys + e.keys)].join("");
       else merged.push({ ...e });
     }
-    return { errors, warnings, events: merged, totalMs: Math.ceil(compiled.totalMs) };
+    return { errors, warnings, events: merged, totalMs: Math.ceil(duration), duration };
   }
   function ahk(project, plan, options = {}) {
     if (plan.errors.length) fail("曲谱仍有错误，不能导出");
@@ -606,7 +617,7 @@ if !A_IsAdmin {
     ExitApp
 }
 ; 简谱工坊生成。BPM 以四分音符为一拍；计时单位为毫秒。
-; Ctrl+Enter 开始；Ctrl+Win+P 暂停/继续；Ctrl+\` 停止并释放琴键；Ctrl+T 打开定时面板。
+; Ctrl+Enter 开始；Ctrl+P 暂停/继续；Ctrl+\` 停止并释放琴键；Ctrl+T 打开定时面板。
 ; 请先让钢琴窗口获得焦点。系统定时不提供跨机器自动校时。
 SendMode "Input"
 Persistent
@@ -633,7 +644,9 @@ if ScheduledTime != ""
 
 ^Enter::StartPlayback()
 ^NumpadEnter::StartPlayback()
-^#p::TogglePause()
+#HotIf Running
+^p::TogglePause()
+#HotIf
 ^t::OpenSchedulePanel()
 ; SC029 是 Esc 下方的反引号键。
 ^SC029::StopPlayback()

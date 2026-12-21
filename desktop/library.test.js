@@ -62,6 +62,25 @@ async function fixture(t) {
   };
   return { root, remote, state, library: new Library(root, remote) };
 }
+test("library keeps notation errors editable and clears them after saving a fix", async t => {
+  const { library } = await fixture(t);
+  const project = JSON.parse(data("校验"));
+  project.voices[0].source = "1=== | ~2=== | 3";
+  const saved = await library.save("校验.score.json", project);
+  const [row] = await library.list();
+  assert.equal(row.valid, true);
+  assert.equal(row.errorCount, 2);
+  assert.equal(row.firstError.bar, 1);
+  assert.equal(row.firstError.name, "声部");
+  assert.match(row.firstError.message, /延音/);
+  const { project: fixed } = await library.read(saved.name);
+  fixed.voices[0].source = "1=== | ~1=== | 3===";
+  fixed.tempos = [{ bar: 9, bpm: 90, scope: "onward" }];
+  await library.save(saved.name, fixed, saved.sha);
+  const [clean] = await library.list();
+  assert.equal(clean.errorCount, 0);
+  assert.equal(clean.firstError, undefined);
+});
 test("curve saves use expected hash; filenames and invalid JSON cannot escape scores", async t => {
   const { library, root } = await fixture(t);
   const project = JSON.parse(data("第一版"));

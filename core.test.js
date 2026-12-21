@@ -290,7 +290,7 @@ test("tap and hold exports use Ctrl+backtick to stop and Ctrl+T to schedule with
     const output = C.ahk(p, build(p, mode));
     assert.match(output, /^\^SC029::StopPlayback\(\)$/m);
     assert.match(output, /^\^t::OpenSchedulePanel\(\)$/m);
-    assert.match(output, /^\^#p::TogglePause\(\)$/m);
+    assert.match(output, /^\^p::TogglePause\(\)$/m);
     assert.ok(output.includes("Ctrl+` 停止并释放琴键；Ctrl+T 打开定时面板"));
     assert.ok(output.includes("Ctrl+` 可取消。"));
     assert.ok(!output.includes("^#Esc::"));

@@ -26,6 +26,8 @@ body.desktop-workspace.explorer-collapsed{display:block;height:auto;min-height:1
 .tree-song-row:hover{background:#e6ecdf}.tree-song-row.selected{background:#dfe8d7;box-shadow:inset 3px 0 0 #648663}.tree-expand{font:21px/1.1 Georgia,serif;width:25px;flex-shrink:0;padding:7px 3px;border:0;background:transparent;color:#8c9b80}
 .tree-song-open{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;padding:8px 1px;background:transparent;border:0;font-size:12px;border-radius:0;color:#3a523b}
 .tree-song-open:hover{background:transparent}.tree-song-icon{font:19px Georgia,serif;color:#809371;flex-shrink:0}.tree-song-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.tree-count{font-size:9px;min-width:15px;text-align:right;color:#95a287}
+.score-issue{display:inline-grid;place-items:center;flex-shrink:0;width:15px;height:15px;border-radius:50%;background:#bc3434;color:white;font:700 12px/1 Arial,sans-serif}
+.library-row .score-issue{margin-right:7px}
 .tree-children{margin:1px 9px 10px 19px;border-left:1px solid #d7e1cc;padding:0 0 2px 11px}
 .tree-song-meta{font-size:9px;color:#8d9b7f;margin:8px 0 6px}.tree-children>.voice-chips{min-height:0;margin-bottom:11px;gap:4px}.tree-children .voice-chips span{background:#e9eee2;font-size:9px;color:#8a987c;padding:1px 5px}
 .tree-script-heading{font-size:9px;color:#99a58d;margin:0 0 5px}.tree-empty{font-size:10px;color:#a1ad96;margin:8px 0 12px}

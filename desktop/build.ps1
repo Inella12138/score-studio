@@ -27,7 +27,8 @@ if ($Package) {
     $name = 'score-studio-desktop-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip'
     $output = Join-Path (Split-Path $root -Parent) $name
     $files = @('ScoreStudio.exe','index.html','app.js','core.js','style.css','explorer.css','README.md','install-autohotkey.ps1',
-        'installers\AutoHotkey_2.0.26.zip',
+        'pair.js','pair.css','phone.html','phone.js','phone.css','desktop\remote.js','desktop\vendor\qrcode.js','desktop\vendor\LICENSE-qrcode.txt',
+        'player.js','player.css','desktop\player.js','desktop\player.ahk','installers\AutoHotkey_2.0.26.zip',
         'bin\node.exe','bin\LICENSE-node.txt','bin\ScoreFileReveal.exe','bin\ScoreTrashDelete.exe','desktop\server.js','desktop\github.js','desktop\library.js','desktop\artifacts.js','desktop\trash.js','desktop\contributions.js','assets\app.ico','assets\icon.png')
     if ((Test-Path -LiteralPath (Join-Path $root '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
         # Do not publish untracked personal scores in the application release.

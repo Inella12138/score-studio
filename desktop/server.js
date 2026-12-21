@@ -4,18 +4,26 @@ const { Library } = require("./library"), github = require("./github");
 const childProcess = require("node:child_process");
 const { checkedPath } = require("./artifacts");
 const { ArtifactTrash } = require("./trash");
+const { Player } = require("./player");
+const { Remote } = require("./remote");
 const ROOT = path.resolve(__dirname, "..");
 function createServer(root = ROOT) {
   const library = new Library(root), token = crypto.randomBytes(32).toString("hex");
   const trash = new ArtifactTrash(library);
+  const player = new Player();
+  const remote = new Remote(library, player);
   const editorConnections = new Set();
   let shuttingDown = false;
   function notifyShutdown() {
     shuttingDown = true;
+    remote.close();
+    player.close();
     for (const response of editorConnections) response.end('{"shutdown":true}');
     editorConnections.clear();
   }
   const assets = { "/": ["index.html", "text/html"], "/index.html": ["index.html", "text/html"],
+    "/pair.js": ["pair.js", "application/javascript"], "/pair.css": ["pair.css", "text/css"],
+    "/player.js": ["player.js", "application/javascript"], "/player.css": ["player.css", "text/css"],
     "/app.js": ["app.js", "application/javascript"], "/core.js": ["core.js", "application/javascript"], "/style.css": ["style.css", "text/css"],
     "/assets/icon.png": ["assets/icon.png", "image/png"], "/explorer.css": ["explorer.css", "text/css"] };
   const server = http.createServer(async (req, res) => {
@@ -47,6 +55,8 @@ function createServer(root = ROOT) {
         for await (const chunk of req) { size += chunk.length; if (size > 4 * 1024 * 1024 + 2000) throw new Error("请求过大"); chunks.push(chunk); }
         body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
       }
+      if (url.pathname === "/api/remote" && req.method === "POST" && !shuttingDown) return json(200, await remote.manage(body));
+      if (url.pathname === "/api/player" && req.method === "POST" && !shuttingDown) return json(200, player.command(body));
       if (url.pathname === "/api/list" && req.method === "GET") return json(200, { files: await library.list(), repository: `${github.OWNER}/${github.REPO}` });
       if (url.pathname === "/api/read" && req.method === "GET") return json(200, await library.read(url.searchParams.get("name")));
       if (url.pathname === "/api/artifacts/export" && req.method === "POST") return json(200, await library.artifacts.export(body));
@@ -77,10 +87,11 @@ function createServer(root = ROOT) {
     }
   });
   server.requestTimeout = 300000;
-  return { server, library, token, notifyShutdown };
+  server.on("close", () => { remote.close(); player.close(); });
+  return { server, library, token, notifyShutdown, player, remote };
 }
 if (require.main === module) {
-  const { server, token, notifyShutdown } = createServer();
+  const { server, token, notifyShutdown, player } = createServer();
   let stopping = false;
   function shutdown() {
     if (stopping) return;
@@ -103,6 +114,7 @@ if (require.main === module) {
   // Never start a second writable service on a random origin.
   server.on("error", () => { console.error("本地端口被占用，请关闭已启动的简谱工坊后重试。"); process.exitCode = 1; });
   server.listen(18761, "127.0.0.1", () => {
+    player.start();
     console.log(`READY http://127.0.0.1:${server.address().port}/#token=${token}`);
   });
 }

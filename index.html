@@ -7,7 +7,11 @@
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="explorer.css">
+  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="pair.css">
+  <script defer src="pair.js"></script>
   <script defer src="core.js"></script>
+  <script defer src="player.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -15,6 +19,8 @@
     <button id="toggleSidebar" class="sidebar-toggle" aria-label="收起曲库侧边栏" aria-expanded="true" aria-controls="libraryHome" hidden>☰</button>
     <a class="brand" href="./index.html"><span class="brand-icon">♮</span><span>简谱工坊<small>SCORE STUDIO</small></span></a>
     <span class="local"><i></i> 本地离线 · 无需上传</span>
+    <nav id="viewTabs" hidden aria-label="工作模式"><button id="editTab" aria-pressed="true">编辑</button><button id="playTab" aria-pressed="false">▶ 演奏</button></nav>
+    <button id="phoneButton" aria-label="手机遥控" hidden><svg viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="1.5" width="12" height="19" rx="2.5"/><path d="M8 17.5h4"/></svg><span>手机遥控</span></button>
     <div class="header-actions">
       <span id="saveStatus" role="status">草稿自动保存</span>
       <button id="newProject">新建</button>
@@ -36,6 +42,15 @@
     <div class="explorer-footer"><div class="explorer-sync"><button id="updateLibrary" hidden>↓ 更新曲库</button><button id="uploadLibrary" hidden>↑ 上传曲谱</button></div><button id="homeLogin">GitHub 账号与同步</button><button id="openArtifactTrash">本地回收区</button><p>展开曲谱查看演奏脚本<br>点击曲名，在右侧继续编辑</p></div>
   </aside>
   <main id="editorMain">
+    <section id="stageHead" hidden>
+      <div class="stage-line">
+        <h1 id="songHeading"></h1>
+        <div id="stageVoices" aria-label="演奏声部"></div>
+        <select id="stageMode" aria-label="默认演奏模式"><option value="tap">点按模式</option><option value="hold">按住模式</option></select>
+        <button id="stageRules" title="修改小节模式、松键间隔等">演奏设置</button>
+      </div>
+      <div id="stageMarkers" aria-label="段落导航"></div>
+    </section>
     <section class="project-bar">
       <div class="title-field"><span class="eyebrow">YOUR NEXT MELODY</span><input id="title" aria-label="曲名" maxlength="200"><span class="project-subtitle">让音符成形，让双手自由。</span></div>
       <div class="project-controls">
@@ -82,8 +97,60 @@
         <div id="diagnostics" class="diagnostics" aria-live="polite"></div>
       </div>
     </section>
+    <section id="transport" hidden aria-label="演奏控制">
+      <div class="stage-time"><time id="playClock">00:00</time><div id="stageTrack"><i id="playRange"></i><b id="playCursor"></b></div><time id="playTotal"></time></div>
+      <div class="stage-controls">
+        <button id="playAll" title="重置为全曲">全曲</button>
+        <label>第 <input id="playFrom" type="number" min="1" aria-label="起始小节"> 至 <input id="playTo" type="number" min="1" aria-label="结束小节"> 小节</label>
+        <label><input type="checkbox" id="playLoop"> 循环</label>
+        <label>速度 <select id="playSpeed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option selected value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+        <label>延迟 <input id="playDelay" aria-label="开演延迟秒数" type="number" min="0" max="60" step="0.1" value="3"> 秒</label>
+        <div class="stage-buttons">
+          <button id="stageStart" class="primary" disabled>▶ 开始演奏</button>
+          <button id="stagePause" disabled>Ⅱ 暂停</button>
+          <button id="stageStop" disabled>■ 停止</button>
+        </div>
+      </div>
+      <div class="stage-help"><span id="engineState" role="status"></span><span id="playingBar"></span><button id="engineRetry" hidden>重连</button>
+        <span class="key-guide"><kbd>Ctrl Enter</kbd> 开始　<kbd>Ctrl P</kbd> 暂停 / 继续　<kbd>Ctrl &#96;</kbd> 停止　<kbd>Ctrl G</kbd> 返回工坊</span>
+      </div>
+    </section>
     <footer><span>一份曲谱，多种演奏方式。</span><span id="stats">等待音符…</span></footer>
   </main>
+  <dialog id="phoneDialog" aria-labelledby="phoneTitle">
+    <form method="dialog" class="dialog-head"><div><span class="eyebrow">SCORE STUDIO　/　REMOTE</span><h2 id="phoneTitle">手机遥控</h2></div><button aria-label="关闭面板">✕</button></form>
+    <div class="dialog-body">
+      <div id="phoneSetup">
+        <p>让手机和电脑连接同一个家庭网络，扫码后用手机浏览器选曲、看谱和控制演奏。</p>
+        <label>电脑连接的网络<select id="phoneNetwork"></select></label>
+        <p class="muted">请选手机可访问的网卡。遥控使用局域网 HTTP 明文连接，仅在可信的专用网络中开启。退出工坊时自动关闭。</p>
+        <button class="primary" id="phoneOpen">开启局域网遥控</button>
+      </div>
+      <div id="phonePair" hidden>
+        <div id="phoneScan">
+          <img id="phoneQR" alt="手机配对二维码">
+          <div><h3>用手机相机扫码</h3><p id="phoneTime"></p>
+          <button id="phoneRenew">刷新配对码</button></div>
+        </div>
+        <div class="pair-details">也可以在手机浏览器打开 <b id="phoneURL"></b><br>输入配对码 <strong id="phoneCode"></strong></div>
+        <p class="muted">无法打开时，请检查两台设备是否在同一子网，路由器是否开启了访客隔离，以及 Windows 防火墙是否允许本应用在专用网络中通信。</p>
+      </div>
+      <div id="phoneConfirm" hidden>
+        <h3>确认手机上的数字一致</h3>
+        <strong id="phoneNumber"></strong>
+        <p id="phonePeer"></p>
+        <p class="muted">允许后，这台手机可以查看本机曲库和简谱，并使用本机演奏引擎。请只允许你自己的设备。</p>
+        <button id="phoneReject">拒绝</button> <button class="primary" id="phoneApprove">允许这台手机</button>
+      </div>
+      <div id="phoneSession" hidden>
+        <h3 id="phoneConnection"></h3><p id="phoneWindow"></p><p id="phoneSong"></p>
+        <p class="muted">手机锁屏时，电脑继续演奏。失去游戏焦点会自动暂停。重新配对或关闭遥控会停止手机控制的演奏。</p>
+        <button id="phoneRevoke">断开手机并重新配对</button>
+      </div>
+      <p role="status" id="phoneNotice"></p>
+    </div>
+    <div class="dialog-foot"><button id="phoneOff" hidden>关闭局域网遥控</button><button id="phoneDone">收起</button></div>
+  </dialog>
   <dialog id="settingsDialog">
     <form method="dialog" class="dialog-head"><div><span class="eyebrow">SCORE SETTINGS</span><h2>小节与键位</h2></div><button aria-label="关闭">✕</button></form>
     <div class="dialog-body">
@@ -115,8 +182,8 @@
       </div>
       <h3>小节模式例外 <small>只改变按键发送方式，乐器请手动切换</small></h3>
       <div id="modeRows"></div><button id="addMode">＋ 添加小节模式</button>
-      <p class="muted">上方为默认模式。例外支持单小节、范围（含首尾）、从此小节起，作用于本次导出的所有声部。切换处释放旧模式按键；跨模式延音会在新模式重新触发，不预留额外换乐器时间。</p>
-      <h3>导出声部</h3><div class="export-choice"><label><input type="radio" name="scope" value="all" checked>全部合并</label><label><input type="radio" name="scope" value="selected">勾选声部</label></div>
+      <p class="muted">上方为默认模式。例外支持单小节、范围（含首尾）、从此小节起，作用于所有选中声部。切换处释放旧模式按键；跨模式延音会在新模式重新触发，不预留额外换乐器时间。</p>
+      <div id="exportOnly"><h3>导出声部</h3><div class="export-choice"><label><input type="radio" name="scope" value="all" checked>全部合并</label><label><input type="radio" name="scope" value="selected">勾选声部</label></div>
       <div id="exportVoices"></div>
       <h3>启动方式</h3>
       <p class="muted">脚本运行后可按 Ctrl+T 呼出定时面板，每次预填当前时间，支持当前时间＋30秒 / ＋1分钟 / ＋5分钟，以及未来两分钟每隔 5 秒的绝对时间节点。无需因更改开演时间重新导出；Ctrl+`（反引号键）取消定时。</p>
@@ -124,10 +191,11 @@
       <p class="muted">按下 Ctrl+Enter 后显示倒计时，默认等待 3 秒；曲谱中的休止照常保留。定时开始不叠加此延迟。</p>
       <p class="muted">Ctrl+Enter 手动开始始终可用；可额外设置电脑本地时间，到点从曲首播放。不会自动校准不同机器的时钟。</p>
       <label class="schedule-row"><input type="checkbox" id="scheduled">同时启用定时开始<input id="startTime" type="datetime-local" step="1" disabled></label>
-      <div class="hotkey-note"><kbd>Ctrl Enter</kbd> 开始 <kbd>Ctrl Win P</kbd> 暂停 / 继续 <kbd>Ctrl `</kbd> 停止并释放琴键 <kbd>Ctrl T</kbd> 定时面板</div>
+      <div class="hotkey-note"><kbd>Ctrl Enter</kbd> 开始 <kbd>Ctrl P</kbd> 暂停 / 继续 <kbd>Ctrl `</kbd> 停止并释放琴键 <kbd>Ctrl T</kbd> 定时面板</div>
+      </div>
       <div id="exportStatus" class="diagnostics"></div>
     </div>
-    <div class="dialog-foot"><button id="previewCode">查看脚本</button><button class="primary" id="downloadAhk">下载 .ahk ↗</button></div>
+    <div class="dialog-foot"><button id="rulesDone" class="primary" hidden>完成</button><button id="previewCode">查看脚本</button><button class="primary" id="downloadAhk">下载 .ahk ↗</button></div>
     <pre id="codePreview" hidden></pre>
   </dialog>
   <input id="fileInput" type="file" accept=".json,application/json" hidden>

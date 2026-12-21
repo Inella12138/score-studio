@@ -177,13 +177,14 @@ internal class Launcher : Form {
                 WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
             }, EnableRaisingEvents = true };
+            server.StartInfo.EnvironmentVariables["SCORE_AHK_V2"] = FindAhkV2() ?? "";
             bool started = false;
             server.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) {
                 if (e.Data != null && e.Data.StartsWith("READY ") && !IsDisposed) BeginInvoke((Action)delegate {
                     if (started) return; started = true; url = e.Data.Substring(6);
                     if (!url.StartsWith("http://127.0.0.1:")) return;
                     status.Text = "曲库已就绪。\n曲谱、声部与演奏脚本，都在你的音乐空间。"; open.Enabled = true;
-                    if (!HasAhkV2() && MessageBox.Show(this, "未检测到已安装的 AutoHotkey v2。\n现在打开离线安装向导吗？选“否”可先编辑曲谱。", "首次使用", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Install();
+                    if (FindAhkV2() == null && MessageBox.Show(this, "未检测到已安装的 AutoHotkey v2。\n现在打开离线安装向导吗？选“否”可先编辑曲谱。", "首次使用", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Install();
                     OpenEditor();
                     if (!panelRequested) Hide();
                 });
@@ -193,31 +194,31 @@ internal class Launcher : Form {
             server.Start(); server.BeginOutputReadLine(); server.BeginErrorReadLine();
         } catch (Exception e) { status.Text = e.Message; MessageBox.Show(this, e.Message, "启动失败"); }
     }
-    static bool HasAhkV2() {
+    static string FindAhkV2() {
         foreach (RegistryHive hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
             foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 }) {
                 try {
                     using (var baseKey = RegistryKey.OpenBaseKey(hive, view))
                     using (var key = baseKey.OpenSubKey(@"Software\AutoHotkey")) {
                         string dir = key == null ? null : key.GetValue("InstallDir") as string;
-                        if (dir != null && IsV2(dir)) return true;
+                        if (dir != null) { string found = FindIn(dir); if (found != null) return found; }
                     }
                 } catch {}
             }
         foreach (string dir in new[] {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AutoHotkey"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AutoHotkey")
-        }) if (IsV2(dir)) return true;
-        return false;
+        }) { string found = FindIn(dir); if (found != null) return found; }
+        return null;
     }
-    static bool IsV2(string dir) {
+    static string FindIn(string dir) {
         foreach (string relative in new[] { @"v2\AutoHotkey64.exe", @"v2\AutoHotkey32.exe", "AutoHotkey64.exe", "AutoHotkey32.exe" }) {
             string exe = Path.Combine(dir, relative);
             if (File.Exists(exe)) {
-                try { if (FileVersionInfo.GetVersionInfo(exe).FileMajorPart == 2) return true; } catch {}
+                try { if (FileVersionInfo.GetVersionInfo(exe).FileMajorPart == 2) return exe; } catch {}
             }
         }
-        return false;
+        return null;
     }
     void Install() {
         try {

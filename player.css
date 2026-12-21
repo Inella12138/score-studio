@@ -1,0 +1,73 @@
+#viewTabs:not([hidden]){display:flex;padding:3px;border:1px solid #dfe5da;background:#f2f4ec;border-radius:10px;flex-shrink:0}
+#viewTabs button{font-size:13px;padding:6px 17px;border:0;background:transparent;color:var(--muted);white-space:nowrap}
+#viewTabs [aria-pressed=true]{color:#fff;background:var(--green);box-shadow:0 2px 5px #274b2b19}
+.stage-hint{display:none}
+.stage-rules #exportOnly,.stage-rules #previewCode,.stage-rules #downloadAhk{display:none}
+#playingBar:not(:empty){font-weight:600;color:var(--green)}
+.performing .tree-children{display:none}
+.performing .tree-expand,.performing .tree-count{display:none}
+.performing .tree-song-row{padding-left:9px}
+body.desktop-workspace.performing{display:grid;height:100dvh;min-height:0;overflow:hidden}
+body.desktop-workspace.performing.explorer-collapsed{grid-template-columns:0 minmax(0,1fr)}
+.performing .project-bar,.performing .editor-pane,.performing .preview-pane>.pane-heading,.performing footer,
+.performing .header-actions,.performing .score-title,.performing .score-subtitle,.performing #diagnostics,
+.performing #homeNew,.performing .explorer-footer p{display:none}
+.performing #viewTabs{margin-left:auto}
+body.desktop-workspace.performing #editorMain{display:grid;grid-template-rows:auto minmax(160px,1fr) auto;overflow:auto;height:100%;padding:16px 22px;gap:12px;background:#f3f4ed}
+body.performing .workspace{display:block;min-height:0;box-shadow:0 2px 8px #37543305}
+body.desktop-workspace.performing .preview-pane{height:100%;display:flex;flex-direction:column;padding:12px 18px 0}
+body.desktop-workspace.performing .score-scroll{min-height:0;max-height:none;flex:1;scroll-padding:12px 8px}
+.performing .preview-toolbar{padding-bottom:10px;font-size:11px;flex-wrap:wrap}
+.performing .stage-hint{display:inline;color:#687c6a}
+.stage-line,#stageVoices,.stage-controls,.stage-buttons,.stage-time,.stage-help,#stageMarkers{display:flex;align-items:center;gap:10px}
+.stage-line,#stageVoices,.stage-controls,.stage-help{flex-wrap:wrap}
+.stage-line h1{font:600 24px/1.4 var(--serif);overflow-wrap:anywhere;margin:0 auto 0 0}
+#stageHead{min-width:0}
+#stageVoices{gap:6px}
+#stageVoices label{display:flex;align-items:center;gap:5px;color:var(--muted);padding:5px 10px;border-radius:6px;background:var(--paper);cursor:pointer;border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+#stageVoices input,.stage-controls input[type=checkbox]{margin:0}
+#stageVoices label:has(:checked){background:#e5ede3;color:#295c45;border-color:#b6cdb8}
+#stageRules,.performing #editorMain select,.stage-controls button,.stage-controls input[type=number]{border-radius:7px;padding:6px 10px;font-size:12px;line-height:1.5;border:1px solid #d9dfd4;background:#fffefa;color:var(--ink);height:34px}
+#stageMarkers{overflow-x:auto;gap:6px;scrollbar-width:thin;scrollbar-color:#c9d4c6 transparent}
+#stageMarkers:not(:empty){margin-top:10px;padding-bottom:3px}
+#stageMarkers button{flex-shrink:0;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis;border:0;background:none;padding:4px 9px;color:#657061;font-size:12px}
+#stageMarkers button:hover,#stageMarkers button.chosen{background:#dfe9dc;color:#23593f}
+#stageMarkers small{font:11px Consolas,monospace;color:#7a907a;margin-right:6px}
+.performing .score-system{margin-bottom:24px}
+.performing .measure{cursor:pointer;border-radius:5px;transition:background .12s;scroll-margin:8px}
+.performing .measure:hover,.performing .measure:focus-visible{background:#eef3eb;outline:1px solid #acc6ac}
+.performing .measure-meta{font-size:12px}
+.performing .measure.out-bar{opacity:.42}
+.performing .measure.out-bar:hover{opacity:.85}
+.performing .measure.start-bar{background:#e9f2e5;box-shadow:inset 3px 0 var(--green)}
+.performing .measure.end-bar{border-right:2px solid #81a58a}
+.performing .start-bar .measure-meta:after,.performing .end-bar .measure-meta:after{font-size:10px;padding:2px 6px;border-radius:4px;background:#dbe8db;color:var(--green);content:"结束"}
+.performing .start-bar .measure-meta:after{content:"起点";background:var(--green);color:#fff}
+.performing .start-bar.end-bar .measure-meta:after{content:"单小节"}
+.performing .measure.sounding{background:#fff1c9;box-shadow:inset 3px 0 #d6953e}
+.performing .voice-measure.silent{opacity:.29}
+#transport{background:var(--paper);border:1px solid #d7dfd3;border-radius:12px;padding:11px 18px 12px;box-shadow:0 4px 12px #293e2706;min-width:0}
+.stage-time{font:12px Consolas,monospace;color:#48634c;gap:14px;margin-bottom:12px}
+#stageTrack{flex:1;height:5px;position:relative;border-radius:5px;background:#e3e5dc}
+#playRange{position:absolute;inset:0;background:#a6c2a9;border-radius:5px}
+#playCursor{position:absolute;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border:2px solid #fffefa;border-radius:50%;background:#295c43;box-shadow:0 0 0 1px #99ad98}
+.stage-controls{font-size:12px;gap:9px 15px}
+.stage-controls label{display:flex;align-items:center;gap:6px;color:#526456;white-space:nowrap}
+.stage-controls input[type=number]{width:68px;padding:5px 4px 5px 8px;font-variant-numeric:tabular-nums}
+.stage-controls #playDelay{width:62px}
+.stage-controls button:hover,#stageRules:hover{background:#e8eee7}
+.stage-buttons{margin-left:auto;gap:7px}
+.stage-buttons button{white-space:nowrap}
+.stage-buttons button.primary{color:white;background:var(--green);padding:6px 18px;border-color:var(--green)}
+.stage-buttons button.primary:hover{background:#204e3a}
+.stage-help{margin-top:10px;color:#788276;font-size:11px;gap:6px}
+#engineState{color:var(--green)}
+#engineState:before{content:"";display:inline-block;margin-right:6px;width:7px;height:7px;background:#779b75;border-radius:50%}
+#engineState.warning{color:#994e2a}
+#engineState.warning:before{background:#c5863a}
+#engineRetry{padding:1px 6px;color:var(--green)}
+.key-guide{margin-left:auto;font-size:10px}
+.performing #toast{bottom:145px;z-index:25}
+@media(max-width:1250px){body.desktop-workspace.performing #editorMain{padding:12px;gap:10px}.stage-controls{gap:8px}.stage-buttons{gap:5px}#transport{padding:10px 12px}.stage-line h1{font-size:21px}.key-guide{margin-left:0}}
+@media(max-width:930px){.stage-line h1{width:100%}.stage-buttons{margin-left:0}.performing .stage-hint{display:none}.stage-help .key-guide{display:none}}
+@media(max-height:650px){.performing .topbar{min-height:50px;padding:5px 16px}.performing .stage-help .key-guide{display:none}.performing #stageMarkers{margin-top:3px}}

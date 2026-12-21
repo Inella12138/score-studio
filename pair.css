@@ -1,0 +1,23 @@
+#phoneButton:not([hidden]){display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#3c5f4c;padding:8px 11px;white-space:nowrap}
+#phoneButton svg{width:15px;height:18px}
+#phoneButton.linked{background:#e5f1e3;border-color:#bbd4bc}
+#phoneButton.linked:after{content:"";width:6px;height:6px;border-radius:50%;background:#408352}
+#phoneDialog{width:min(510px,94vw)}
+#phoneDialog .dialog-body{padding:16px 24px}
+#phoneDialog h3{margin:4px 0 10px;font-size:17px}
+#phoneDialog p{margin:9px 0 16px}
+#phoneSetup label{font-size:12px;color:var(--muted)}
+#phoneNetwork{display:block;margin:6px 0 15px;width:100%;border:1px solid #d1dccd;border-radius:8px;background:white;color:var(--ink);padding:9px}
+#phoneScan{display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap}
+#phoneQR{width:198px;height:198px;image-rendering:pixelated}
+#phoneTime{color:var(--muted);font-size:13px}
+#phoneRenew,#phoneRevoke{font-size:12px}
+.pair-details{border-radius:9px;background:#f1f4eb;padding:12px 16px;font-size:12px;margin-top:10px;line-height:2.2}
+#phoneCode,#phoneNumber{font:600 20px Consolas,monospace;letter-spacing:.16em;color:var(--green)}
+#phoneNumber{display:block;font-size:38px;margin:15px auto}
+#phoneConfirm{text-align:center;padding:12px 0}
+#phoneNotice:empty{display:none}
+#phoneOff,#phoneNotice{color:var(--red)}
+#phoneOff{margin-right:auto}
+@media(max-width:1100px){.desktop-workspace .local{display:none}}
+@media(max-width:730px){#phoneButton span{display:none}}

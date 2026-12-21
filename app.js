@@ -16,6 +16,7 @@
     { id: "bass", name: "低声部", source: "0===" }
   ] });
   let project = demo(), compiled, timer, toastTimer;
+  let stage;
   let libraryFile = null, librarySha = null, uploadPreview = null;
   let homeFiles = [], homeFilter = "all", selectedSong = null, artifactPreview = null;
   const expandedSongs = new Set();
@@ -95,6 +96,7 @@
     $("minHoldPercent").value = project.minHoldPercent ?? 80;
     document.querySelector(`input[name="mode"][value="${project.exportMode === "hold" ? "hold" : "tap"}"]`).checked = true;
     renderVoices(); update();
+    stage?.songChanged();
   }
   function editorView() {
     $("editorMain").hidden = false;
@@ -297,7 +299,7 @@
   function renderScore() {
     const score = $("score");
     score.replaceChildren(el("h2", "score-title", project.title || "未命名曲谱"), el("div", "score-subtitle", `1 = 当前乐器调式　${project.meter}　♩ = ${project.bpm}`));
-    if (!compiled.bars.length) return;
+    if (!compiled.bars.length) { stage?.scoreRendered(); return; }
     const available = Math.max(300, $("score").clientWidth - 90);
     const groups = [];
     let group = [], used = 0;
@@ -352,6 +354,7 @@
       });
       score.append(system);
     });
+    stage?.scoreRendered();
     requestAnimationFrame(() => { drawTies(); drawBeams(); });
   }
   function drawBeams() {
@@ -549,11 +552,12 @@
     const hold = document.querySelector('input[name="mode"]:checked').value === "hold" || (project.modes || []).some(r => r.mode === "hold");
     $("holdSettings").hidden = !hold;
     compiled = C.compile(project);
-    const p = plan();
+    const playerOptions = $("exportDialog").classList.contains("stage-rules");
+    const p = playerOptions ? stage.planSettings() : plan();
     if (hold && ["repeatGapMs", "minHoldPercent"].some(id => $(id).value === "")) p.errors.push({ message: "请填写重复音松键间隔和前音最低保留比例" });
-    try { scheduleValue(); } catch (e) { p.errors.push({ message: e.message }); }
+    if (!playerOptions) try { scheduleValue(); } catch (e) { p.errors.push({ message: e.message }); }
     const delay = Number($("startDelay").value);
-    if ($("startDelay").value === "" || !Number.isFinite(delay) || delay < 0 || delay > 60) p.errors.push({ message: "开演延迟应为 0～60 秒" });
+    if (!playerOptions && ($("startDelay").value === "" || !Number.isFinite(delay) || delay < 0 || delay > 60)) p.errors.push({ message: "开演延迟应为 0～60 秒" });
     showDiagnostics($("exportStatus"), p.errors, p.warnings);
     $("downloadAhk").disabled = $("previewCode").disabled = !!p.errors.length;
     const all = document.querySelector('input[name="scope"]:checked').value === "all";
@@ -687,6 +691,20 @@
     clearTimeout(resizeTimer); resizeTimer = setTimeout(renderScore, 160);
   });
   window.addEventListener("beforeunload", persist);
+  function libraryIssue(file) {
+    if (!file.valid) return "曲谱无法读取，请检查文件格式";
+    if (!file.errorCount) return "";
+    const first = file.firstError;
+    const location = [first?.name, Number.isInteger(first?.bar) && `第 ${first.bar + 1} 小节`].filter(Boolean).join(" ");
+    return [`曲谱校验未通过，共 ${file.errorCount} 处错误`, location, first?.message].filter(Boolean).join(" · ");
+  }
+  function issueBadge(issue) {
+    const badge = el("span", "score-issue", "!");
+    badge.title = issue;
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", issue);
+    return badge;
+  }
   async function showLibrary() {
     const request = ++libraryReadSequence;
     const { files } = await libraryApi("list");
@@ -695,6 +713,8 @@
     $("libraryFiles").replaceChildren();
     for (const file of files) {
       const row = el("div", "library-row"), info = el("span", "", file.valid ? `${file.title} · ${file.voices} 声部` : `${file.name} · 文件格式待修复`);
+      const issue = libraryIssue(file);
+      if (issue) info.prepend(issueBadge(issue));
       const open = el("button", "", "打开"); open.disabled = !file.valid;
       open.onclick = async () => {
         try {
@@ -788,9 +808,11 @@
       toggle.setAttribute("aria-label", `${expanded ? "收起" : "展开"}曲谱：${file.title}`);
       toggle.onclick = () => { if (expanded) expandedSongs.delete(file.name); else expandedSongs.add(file.name); renderCollection(); };
       const open = el("button", "tree-song-open");
-      open.append(el("span", "tree-song-icon", "♩"), el("span", "tree-song-title", file.title));
-      open.setAttribute("aria-label", `编辑曲谱：${file.title}`);
+      const issue = libraryIssue(file);
+      open.append(issue ? issueBadge(issue) : el("span", "tree-song-icon", "♩"), el("span", "tree-song-title", file.title));
+      open.setAttribute("aria-label", `编辑曲谱：${file.title}${issue ? "，" + issue : ""}`);
       open.title = `${file.name}\n${file.bpm ? "♩=" + file.bpm + " · " : ""}${file.bars || "—"} 小节 · ${voicesFor(file).join(" / ")}`;
+      if (issue) open.title += "\n" + issue;
       open.disabled = !file.valid; open.onclick = () => openSong(file);
       const count = file.artifactCount || file.artifacts?.length || 0;
       const badge = el("span", "tree-count", count ? String(count) : "");
@@ -928,6 +950,11 @@
       } finally { if (artifactPreview === preview) $("downloadArtifact").disabled = false; }
     }
   };
+  if (desktop && window.ScorePair) window.ScorePair({ $, libraryApi });
+  if (desktop && window.ScorePlayer) stage = window.ScorePlayer({
+    $, el, flush, renderScore, libraryApi, toast, desktopToken,
+    current: () => ({ project, compiled, file: libraryFile })
+  });
   mount();
   if (desktop) homeView();
   if (desktop && managedWindow) {

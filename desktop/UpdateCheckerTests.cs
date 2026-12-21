@@ -22,7 +22,11 @@ internal static class UpdateCheckerTests {
     }
     private sealed class Reply : HttpMessageHandler {
         internal HttpStatusCode Status = HttpStatusCode.OK;
-        internal string Json = Release("0.7.0");
+        private static string NextRelease() {
+            var current = Version.Parse(AppVersion.Current);
+            return Release(new Version(current.Major, current.Minor, current.Build + 1).ToString(3));
+        }
+        internal string Json = NextRelease();
         internal bool NetworkError, Timeout;
         internal TaskCompletionSource<bool> Gate;
         internal int Calls;

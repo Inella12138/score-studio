@@ -51,7 +51,8 @@ class Library {
       try { artifacts = await this.artifacts.list(f.name, f.sha); } catch (e) { artifactError = e.message; }
       const base = { name: f.name, sha: f.sha, updatedAt, artifacts, artifactCount: artifacts.length, artifactError };
       try { const p = validate(f.data), compiled = C.compile(p); items.push({ ...base, title: p.title, voices: p.voices.length,
-        bpm: p.bpm, meter: p.meter, bars: compiled.bars.length, voiceNames: p.voices.map(v => v.name), valid: true }); }
+        bpm: p.bpm, meter: p.meter, bars: compiled.bars.length, voiceNames: p.voices.map(v => v.name), valid: true,
+        errorCount: compiled.errors.length, firstError: compiled.errors[0] }); }
       catch { items.push({ ...base, title: f.name, bpm: null, meter: null, bars: 0, voiceNames: [], valid: false }); }
     }
     return items.sort((a, b) => a.name.localeCompare(b.name, "zh"));

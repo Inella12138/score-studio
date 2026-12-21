@@ -1,5 +1,32 @@
 "use strict";
 const { test } = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), { JSDOM } = require("../.test-runtime/node_modules/jsdom");
+test("saved score errors appear in the tree and library dialog until the list is corrected", async t => {
+  const dom = new JSDOM(fs.readFileSync(`${__dirname}/../index.html`, "utf8"), {
+    url: "http://127.0.0.1:18761/#token=test", runScripts: "outside-only", pretendToBeVisual: true
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window, d = w.document;
+  const file = { name: "a.score.json", title: "甲", valid: true, voices: 1, errorCount: 2,
+    firstError: { name: "高声部", bar: 4, message: "延音错误" } };
+  const files = [file, { name: "b.score.json", title: "乙", valid: true, errorCount: 0 },
+    { name: "c.score.json", title: "丙", valid: false }];
+  w.fetch = async () => ({ ok: true, json: async () => ({ files }) });
+  w.eval(fs.readFileSync(`${__dirname}/../core.js`, "utf8"));
+  w.eval(fs.readFileSync(`${__dirname}/../app.js`, "utf8"));
+  await new Promise(r => setImmediate(r));
+  const open = id => d.querySelector(`[data-name="${id}.score.json"] .tree-song-open`);
+  assert.match(open("a").querySelector(".score-issue").title, /2 处错误.*高声部 第 5 小节.*延音错误/);
+  assert.equal(open("a").disabled, false);
+  assert.equal(open("b").querySelector(".score-issue"), null);
+  assert.equal(open("c").disabled, true);
+  assert.ok(open("c").querySelector(".score-issue"));
+  assert.equal(d.querySelectorAll("#libraryFiles .score-issue").length, 2);
+  file.errorCount = 0;
+  d.getElementById("refreshLibrary").click();
+  await new Promise(r => setImmediate(r));
+  assert.equal(open("a").querySelector(".score-issue"), null);
+  assert.equal(d.querySelectorAll("#libraryFiles .score-issue").length, 1);
+});
 test("sidebar switches the same editor, warns about unsaved changes and persists collapse", async t => {
   const dom = new JSDOM(fs.readFileSync(`${__dirname}/../index.html`, "utf8"), {
     url: "http://127.0.0.1:18761/#token=test", runScripts: "outside-only", pretendToBeVisual: true
