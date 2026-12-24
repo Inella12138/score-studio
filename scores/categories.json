@@ -1,0 +1,135 @@
+{
+  "version": 2,
+  "folders": [
+    {
+      "name": "原神",
+      "scores": [
+        "翦玉令·燕辞归 Tune “Sheared Jade”： Return of Swallow.score.json",
+        "将世事高枕 The World at Bay Beyond the Pillow.score.json",
+        "眠龙醒心 A Glorious Awakening.score.json",
+        "轻涟 La vaguelette.score.json"
+      ]
+    },
+    {
+      "name": "原神/至冬",
+      "scores": [
+        "奥黛塔，快陪我去堆个雪人吧 Dear Odette, Come and Build a Snowman With Me · 人声.score.json",
+        "冰湖的凯旋礼 Triumph on the Ice.score.json",
+        "黑雪鹄的夜梦 Dream of the Black Snow Swan.score.json",
+        "琴弦呀，琴弦 O Strings, My Strings.score.json",
+        "如霭似檬 Like Mists, Like Rain.score.json",
+        "我曾经爱过你 I Loved You.score.json",
+        "雪抚夜霜 Whispers to the Midnight Frost.score.json",
+        "织于雾中的吟咏 Whispers Woven in Mist.score.json",
+        "至冬 Snezhnaya · 主题选段.score.json",
+        "至冬 Snezhnaya.score.json"
+      ]
+    },
+    {
+      "name": "原神/挪德卡莱",
+      "scores": [
+        "伴月同眠 Somnias a Luna.score.json",
+        "挪德卡莱 Nod-Krai.score.json",
+        "献向镜水的月光 Song to the Mirrored Moon.score.json",
+        "游步欣愉 Gladsome Ramble.score.json"
+      ]
+    },
+    {
+      "name": "崩坏3",
+      "scores": [
+        "崩坏世界的歌姬 Honkai World Diva.score.json",
+        "Cyberangel.score.json",
+        "Moon Halo.score.json",
+        "Nightglow.score.json",
+        "Starfall.score.json",
+        "TruE.score.json"
+      ]
+    },
+    {
+      "name": "星穹铁道",
+      "scores": [
+        "天生鬼才 Side Quest King.score.json"
+      ]
+    },
+    {
+      "name": "星穹铁道/知更鸟",
+      "scores": [
+        "若我不曾见过太阳 Had I Not Seen the Sun.score.json",
+        "使一颗心免于哀伤 If I Can Stop One Heart From Breaking.score.json",
+        "唯有追赶风的方向 Only By Chasing the Wind.score.json",
+        "希望有羽毛和翅膀 Hope Is the Thing With Feathers.score.json",
+        "在银河中孤独摇摆 Sway to My Beat in Cosmos.score.json"
+      ]
+    },
+    {
+      "name": "星穹铁道/剧情与角色",
+      "scores": [
+        "不虚此行 On the Journey.score.json",
+        "拂晓 Proi Proi.score.json",
+        "无中生有 Ex Nihilo.score.json",
+        "昔涟 Ripples of Past Reverie · 人声.score.json",
+        "心忆 Remembrance of the Heart.score.json",
+        "越权访问.score.json",
+        "再度和你 With You Once More.score.json"
+      ]
+    },
+    {
+      "name": "绝区零",
+      "scores": [
+        "复梦天使 ReDreaming Angel · 独奏.score.json",
+        "复梦天使 ReDreaming Angel.score.json",
+        "交缠舞步 Two to Tango · 试编.score.json",
+        "交缠舞步 Two to Tango.score.json",
+        "乐园游梦记 Wonderland Reverie.score.json",
+        "丽都假日.score.json",
+        "闪亮 Shining.score.json",
+        "十万次心跳.score.json",
+        "妄想色心跳 Fantastical-Colored Heartbeat · 独奏.score.json",
+        "妄想色心跳 Fantastical-Colored Heartbeat.score.json",
+        "原色 Original Me.score.json"
+      ]
+    },
+    {
+      "name": "华语流行与国风",
+      "scores": [
+        "一路向北.score.json",
+        "可惜没如果.score.json",
+        "奢香夫人.score.json",
+        "如果当时.score.json",
+        "庐州月.score.json",
+        "打开2.0.score.json",
+        "晴天.score.json",
+        "清明雨上.score.json",
+        "甲乙丙丁.score.json",
+        "稻香.score.json",
+        "诀别书.score.json",
+        "赤伶.score.json",
+        "雨爱 司凤版.score.json"
+      ]
+    },
+    {
+      "name": "V家",
+      "scores": [
+        "愛言葉.score.json",
+        "爱言葉 IV.score.json",
+        "神っぽいな.score.json",
+        "神のまにまに.score.json"
+      ]
+    },
+    {
+      "name": "影视与动画",
+      "scores": [
+        "我心永恒.score.json",
+        "One Last Kiss - 人声版.score.json",
+        "One Last Kiss.score.json",
+        "secret base ～君がくれたもの～ 10 years after Ver..score.json"
+      ]
+    },
+    {
+      "name": "东方Project",
+      "scores": [
+        "月に叢雲華に風 · 管弦乐版.score.json"
+      ]
+    }
+  ]
+}
