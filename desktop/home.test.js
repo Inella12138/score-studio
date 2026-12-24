@@ -1,7 +1,7 @@
 "use strict";
 const { test } = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs");
 const { JSDOM } = require("../.test-runtime/node_modules/jsdom");
-test("explorer keeps the draft editor visible, collapses without losing edits and lists scripts below songs", async t => {
+test("explorer keeps the draft editor visible, collapses without losing edits and only shows scores", async t => {
   const dom = new JSDOM(fs.readFileSync(`${__dirname}/../index.html`, "utf8"), { url: "http://127.0.0.1:18761/#token=test", runScripts: "outside-only", pretendToBeVisual: true });
   t.after(() => dom.window.close());
   const w = dom.window, d = w.document, $ = id => d.getElementById(id);
@@ -9,12 +9,11 @@ test("explorer keeps the draft editor visible, collapses without losing edits an
   w.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const draft = { version: 1, title: "未保存草稿", bpm: 74, meter: "4/4", gap: 40, keys: ["ZXCVBNM","ASDFGHJ","QWERTYU"], tempos: [], lengths: [], voices: [{ id: "v", name: "人声", source: "1===" }] };
   w.localStorage.setItem("score-studio.project.v1", JSON.stringify(draft));
-  const artifact = { id: "id", voiceNames: ["高声部"], mode: "tap", createdAt: new Date().toISOString(), stale: true, fileName: "test.ahk" };
   const files = [
-    { name: "a.score.json", title: "曲子甲", voices: 1, voiceNames: ["人声"], valid: true, bars: 1, bpm: 74, meter: "4/4", artifacts: [] },
-    { name: "b.score.json", title: "曲子乙", voices: 1, voiceNames: ["高声部"], valid: true, bars: 1, bpm: 74, meter: "4/4", artifactCount: 1, artifacts: [artifact] }
+    { name: "a.score.json", title: "曲子甲", voices: 1, voiceNames: ["人声"], valid: true, bars: 1, bpm: 74, meter: "4/4" },
+    { name: "b.score.json", title: "曲子乙", voices: 1, voiceNames: ["高声部"], valid: true, bars: 1, bpm: 74, meter: "4/4" }
   ];
-  w.fetch = async route => ({ ok: true, json: async () => route === "/api/list" ? { files } : { script: "#Requires AutoHotkey v2.0", metadata: artifact } });
+  w.fetch = async route => ({ ok: true, json: async () => ({ files }) });
   w.eval(fs.readFileSync(`${__dirname}/../core.js`, "utf8")); w.eval(fs.readFileSync(`${__dirname}/../app.js`, "utf8"));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal($("editorMain").hidden, false); assert.equal($("libraryGrid").children.length, 2);
@@ -29,11 +28,41 @@ test("explorer keeps the draft editor visible, collapses without losing edits an
   assert.equal($("libraryGrid").children.length, 1);
   assert.ok($("libraryGrid").textContent.includes("曲子甲"));
   $("librarySearch").value = ""; $("librarySearch").dispatchEvent(new w.Event("input"));
-  $("filterArtifacts").click(); assert.equal($("libraryGrid").children.length, 1);
-  $("libraryGrid").querySelector(".tree-expand").click();
-  assert.ok($("libraryGrid").textContent.includes("曲谱已更新"));
-  $("libraryGrid").querySelector(".artifact-item button").click(); await new Promise(resolve => setImmediate(resolve));
-  assert.equal($("artifactDialog").open, true);
-  assert.equal($("artifactCode").textContent, "#Requires AutoHotkey v2.0");
+  assert.equal($("libraryGrid").children.length, 2);
+  assert.equal($("filterArtifacts"), null);
+  assert.equal($("openArtifactTrash"), null);
+  assert.equal($("libraryGrid").querySelector(".tree-expand"), null);
   assert.equal(JSON.parse(w.localStorage.getItem("score-studio.project.v1")).title, "未保存草稿");
+});
+test("sidebar widths persist separately, clamp on small windows and reset on double click", async t => {
+  const read = name => fs.readFileSync(`${__dirname}/../${name}`, "utf8");
+  const dom = new JSDOM(read("index.html"), { url: "http://127.0.0.1:18761/#token=test", runScripts: "outside-only", pretendToBeVisual: true });
+  const w = dom.window, $ = id => w.document.getElementById(id);
+  t.after(() => w.close());
+  w.innerWidth = 1400;
+  w.localStorage.setItem("score-studio.explorer-width", "360");
+  w.fetch = async () => ({ ok: true, json: async () => ({ files: [] }) });
+  w.eval(read("core.js")); w.eval(read("app.js"));
+  await new Promise(resolve => setImmediate(resolve));
+  const editor = $("explorerResize"), catalog = $("catalogResize");
+  const width = grip => Number(grip.getAttribute("aria-valuenow"));
+  assert.equal(width(editor), 360);
+  const initial = width(catalog);
+  catalog.setPointerCapture = () => {};
+  const pointer = (type, clientX) => catalog.dispatchEvent(new w.MouseEvent(type, { clientX }));
+  pointer("pointerdown", initial);
+  pointer("pointermove", 425);
+  pointer("pointerup", 425);
+  assert.equal(w.localStorage.getItem("score-studio.catalog-width"), "425");
+  assert.equal($("catalog").style.getPropertyValue("--catalog-width"), "425px");
+  editor.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight" }));
+  assert.equal(w.localStorage.getItem("score-studio.explorer-width"), "370");
+  w.innerWidth = 780; w.dispatchEvent(new w.Event("resize"));
+  assert.ok(width(editor) < 370 && width(catalog) < 425);
+  w.innerWidth = 1400; w.dispatchEvent(new w.Event("resize"));
+  assert.equal(width(catalog), 425);
+  catalog.dispatchEvent(new w.MouseEvent("dblclick"));
+  assert.equal(width(catalog), initial);
+  assert.equal(w.localStorage.getItem("score-studio.catalog-width"), null);
+  assert.equal(width(editor), 370);
 });

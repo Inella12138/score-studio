@@ -6,6 +6,8 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
   const dialog = $("exportDialog"), dialogTitle = dialog.querySelector("h2");
   const normalHeading = dialogTitle.textContent;
   const stateLabel = $("engineState"), score = $("score"), scroller = score.parentElement;
+  const schedule = $("scheduleDialog"), at = $("scheduleAt"), nodes = $("scheduleNodes");
+  let nodeTimer;
   const meta = $("scoreMeta").parentElement;
   const hint = el("span", "stage-hint", "点击小节选起点 · Shift + 点击选终点");
   meta.insertBefore(hint, meta.lastElementChild);
@@ -17,6 +19,11 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     const s = Math.max(0, Math.floor(ms / 1000));
     return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   };
+  let polling, setlist, track;
+  const visibleSong = () => track || current();
+  const mini = window.ScoreMini?.({ $, current: visibleSong, settings, clock, pulse() {
+    if (active && !pending && polling !== generation) poll(generation);
+  } });
   function send(action, data = {}) {
     const payload = { client, action, revision, ...data };
     const task = queue.then(() => libraryApi("player", payload));
@@ -30,11 +37,16 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
   function buttons(state) {
     lastState = state;
     const paused = ["paused", "focus"].includes(state);
+    $("stageSchedule").disabled = !["ready", "finished", "target", "scheduled"].includes(state);
+    if (schedule.open && $("stageSchedule").disabled) schedule.close();
+    $("scheduleCancel").hidden = state !== "scheduled";
+    $("stageSchedule").textContent = state === "scheduled" ? "修改定时" : "定时开演";
+    $("stageStop").textContent = state === "scheduled" ? "取消定时" : "■ 停止";
     $("stageStart").disabled = !["ready", "finished", "target"].includes(state) || !+delay.value;
     $("stageStart").title = +delay.value ? "倒计时结束后向前台游戏发送按键" : "零延迟请在游戏内按 Ctrl+Enter";
     $("stagePause").textContent = paused ? "▶ 继续" : "Ⅱ 暂停";
     $("stagePause").disabled = !paused && state !== "playing";
-    $("stageStop").disabled = !paused && !["playing", "countdown"].includes(state);
+    $("stageStop").disabled = !paused && !["playing", "countdown", "scheduled"].includes(state);
     $("engineRetry").hidden = !["offline", "busy", "invalid"].includes(state);
     $("engineRetry").textContent = state === "busy" ? "接管演奏" : state === "invalid" ? "重新载入" : "重连";
   }
@@ -45,7 +57,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     else target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
   function markPosition(ms, follow) {
-    const { bars, totalMs } = current().compiled;
+    const { bars, totalMs } = visibleSong().compiled;
     if (!bars.length || !totalMs) return;
     const i = Math.max(0, +from.value - 1);
     const base = bars[i]?.ms || 0, end = bars[+to.value]?.ms ?? totalMs;
@@ -70,9 +82,9 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     }
   }
   function paint() {
-    const { bars, totalMs } = current().compiled;
+    const { bars, totalMs } = visibleSong().compiled;
     const start = +from.value, end = +to.value;
-    const picked = Array.from(voices.querySelectorAll("input"), v => v.checked);
+    const picked = track ? track.project.voices.map(() => true) : Array.from(voices.querySelectorAll("input"), v => v.checked);
     measures.forEach((m, i) => {
       m.classList.toggle("start-bar", i + 1 === start);
       m.classList.toggle("end-bar", i + 1 === end);
@@ -93,6 +105,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     if (!active) return;
     measures = Array.from(score.querySelectorAll(".measure"));
     measures.forEach((m, i) => {
+      if (setlist) return;
       m.tabIndex = 0;
       m.setAttribute("role", "button");
       m.setAttribute("aria-label", "第 " + (i + 1) + " 小节");
@@ -136,28 +149,96 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
       row.append(b);
     }
   }
+  function showTrack(index) {
+    if (track?.index === index) return;
+    const project = setlist.playlist[index], total = setlist.playlist.length;
+    const next = setlist.playlist[index + 1] || (loop.checked && setlist.playlist[0]);
+    track = { index, project, compiled: window.ScoreCore.compile(project), number: (index + 1) + "/" + total };
+    $("songHeading").textContent = project.title;
+    document.title = "Score Studio · 演奏 · " + project.title;
+    $("playlistNow").textContent = setlist.name + "　·　" + track.number + "　·　共 " + clock(setlist.duration) +
+      (next ? "　·　下一首　" + next.title : "　·　最后一首");
+    from.value = 1;
+    from.max = to.max = to.value = track.compiled.bars.length;
+    renderScore();
+    reveal(1);
+  }
+  function resetList() {
+    if (!setlist) return;
+    track = setlist = null;
+    document.body.classList.remove("playing-list");
+    $("playlistNow").hidden = $("playlistExit").hidden = true;
+    $("loopText").textContent = "循环";
+    renderScore();
+  }
+  function listOptions(list) {
+    return { playlist: list.playlist, interval: list.interval, delay: delay.valueAsNumber, speed: +speed.value, loop: loop.checked };
+  }
+  function prepareList(list) {
+    const opts = listOptions(list);
+    if (!delay.checkValidity() || !Number.isFinite(opts.delay)) throw Error("请填写 0～60 秒的延迟");
+    if (new Blob([JSON.stringify(opts)]).size > 4 * 1024 * 1024) throw Error("曲谱总大小超过 4 MB，请减少曲目");
+    const { tracks, duration, warnings } = window.ScoreCore.makePlaylist(opts);
+    return { ...list, tracks, duration, warnings };
+  }
+  window.ScorePlaylist?.({ $, el, libraryApi,
+    playing: () => ["scheduled","countdown","playing","paused","focus"].includes(lastState),
+    activate(list) {
+      if (!active) {
+        delay.value = current().project.startDelay ?? 3;
+        try { delay.value = localStorage.getItem("score-studio.delay") ?? delay.value; } catch {}
+        speed.value = 1;
+      }
+      const savedLoop = loop.checked;
+      if (!setlist) loop.checked = false;
+      try { setlist = prepareList(list); }
+      catch (e) { loop.checked = savedLoop; throw e; }
+      if ($("catalog").open) $("catalog").close();
+      switchView(true);
+      document.body.classList.add("playing-list");
+      $("playlistNow").hidden = $("playlistExit").hidden = false;
+      $("loopText").textContent = "循环歌单";
+      refresh(false, true);
+    }
+  });
+  $("playlistExit").onclick = () => { resetList(); songChanged(); };
   function display(result) {
     const state = result.busy ? "busy" : result.state;
+    let between = false;
+    if (setlist && !result.busy && state !== "offline") {
+      const pos = Math.max(0, result.position || 0);
+      let i = 0;
+      while (setlist.tracks[i+1]?.start <= pos) i++;
+      showTrack(i);
+      const row = setlist.tracks[i], elapsed = pos - row.start;
+      between = elapsed >= row.duration && state === "playing";
+      result = { ...result, position: Math.min(elapsed, row.duration), between };
+    }
+    mini?.update(result);
     buttons(state);
     const labels = {
       ready: +delay.value ? "已就绪 · 切到游戏按 Ctrl+Enter，或点击开始后切回游戏" : "零延迟 · 请在游戏里按 Ctrl+Enter 开始",
       target: "未进入游戏窗口，请切到游戏后按 Ctrl+Enter",
       countdown: "倒计时中，请切回游戏窗口",
-      playing: "正在演奏", paused: "已暂停 · 回到游戏按 Ctrl+P 继续",
+      scheduled: "已预约 " + (result.scheduled || "").replace(/^\d{4}(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/, "$1-$2 $3:$4:$5") + " · 请切回游戏，修改设置会取消定时",
+      playing: between ? "曲间停顿 · 即将演奏下一首" : "正在演奏", paused: "已暂停 · 回到游戏按 Ctrl+P 继续",
       focus: "失去焦点，已暂停 · 回到原窗口按 Ctrl+P 继续",
       finished: "本段已结束 · 可重新演奏", invalid: "载入失败，请重新载入",
       busy: result.phone ? "手机正在控制演奏 · 接管后会停止手机演奏" : "另一个窗口正在控制演奏", loading: "正在准备曲谱", idle: "引擎已就绪"
     };
+    if (setlist) labels.finished = "歌单已结束 · 可重新演奏";
     notify((result.message || labels[state] || state) + (state === "ready" ? summary : ""),
       ["target", "offline", "invalid", "focus", "busy"].includes(state));
     markPosition(result.position || 0, ["playing", "paused", "focus"].includes(state));
   }
   function fail(error) {
+    mini?.hide();
     buttons("offline");
     notify(error.message, true);
   }
   async function poll(g) {
-    if (!active || generation !== g || issue) return;
+    if (!active || generation !== g || issue || polling === g) return;
+    polling = g;
     clearTimeout(pollTimer);
     try {
       const r = await libraryApi("player", { client, action: "status" });
@@ -166,7 +247,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
       if (r.state === "offline") { display(r); return; }
       if (r.state !== "connecting" && pending) {
         pending = false;
-        const loaded = await send("load", settings());
+        const loaded = await send("load", setlist ? listOptions(setlist) : settings());
         if (generation !== g) return;
         revision = loaded.revision;
       } else if (!pending && r.revision !== revision) {
@@ -175,17 +256,35 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
       } else display(r);
       pollTimer = setTimeout(() => poll(g), ["ready", "finished"].includes(r.state) ? 350 : 130);
     } catch (e) { if (generation === g) fail(e); }
+    finally { if (polling === g) polling = undefined; }
   }
   function settings() {
+    if (track) return { first: 1, last: track.compiled.bars.length, selected: track.project.voices.map(v => v.id),
+      speed: +speed.value, loop: loop.checked, mode: "tap", project: track.project };
     return { project: current().project, first: from.valueAsNumber, last: to.valueAsNumber,
       speed: +speed.value, delay: delay.valueAsNumber, loop: loop.checked, selected: selected(), mode: mode.value };
   }
-  function refresh(takeOver = false) {
+  function refresh(takeOver = false, prepared = false) {
+    mini?.hide();
     const g = ++generation;
     clearTimeout(pollTimer);
     pending = true;
     buttons("loading");
     notify("正在准备曲谱…");
+    if (setlist) {
+      try {
+        if (!prepared) setlist = prepareList(setlist);
+        track = null;
+        showTrack(0);
+        issue = "";
+        summary = " · 连弹 " + setlist.playlist.length + " 首";
+        stateLabel.title = setlist.warnings.map(w => w.message).join("\n");
+      } catch (e) {
+        issue = e.message;
+        notify(issue, true); send("leave").catch(() => {}); return;
+      }
+      return loadPlan(listOptions(setlist), takeOver, g);
+    }
     const opts = settings(), { compiled } = current();
     const plan = window.ScoreCore.makeEvents(opts.project, compiled, opts.selected, opts.mode, opts);
     const err = plan.errors[0];
@@ -198,6 +297,9 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     if (issue) { notify(issue, true); send("leave").catch(() => {}); return; }
     const { project, ...prefs } = opts;
     memory.set(key(), prefs);
+    loadPlan(opts, takeOver, g);
+  }
+  function loadPlan(opts, takeOver, g) {
     try { localStorage.setItem("score-studio.delay", delay.value); } catch {}
     if (takeOver) {
       pending = false;
@@ -208,6 +310,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
   }
   function songChanged() {
     if (!active) return;
+    resetList();
     const { project, compiled } = current(), prefs = memory.get(key());
     $("songHeading").textContent = project.title || "未命名曲谱";
     document.title = "Score Studio · 演奏 · " + $("songHeading").textContent;
@@ -234,6 +337,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
   }
   function switchView(next) {
     if (next === active) return;
+    if (!next) resetList();
     const main = $("editorMain");
     if (next) { scrollTop = main.scrollTop; flush(); }
     active = next;
@@ -244,9 +348,10 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     renderScore();
     if (next) {
       main.scrollTop = 0;
-      songChanged();
+      if (!setlist) songChanged();
     } else {
       ++generation;
+      mini?.hide();
       clearTimeout(pollTimer);
       send("leave").catch(() => {});
       document.title = title;
@@ -266,6 +371,7 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     };
   }
   $("stageRules").onclick = () => {
+    mini?.hide();
     ++generation;
     clearTimeout(pollTimer);
     send("leave").catch(() => {});
@@ -295,9 +401,70 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
       toast("延迟为 0 秒，请在游戏里用快捷键开始或继续");
       return;
     }
+    if (name === "start" || name === "resume") mini?.manual();
     send(name).catch(fail);
   }
   $("stageStart").onclick = () => action("start");
+  function localTime(ms) {
+    const d = new Date(ms);
+    return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  }
+  function highlightTime() {
+    const value = Date.parse(at.value);
+    for (const button of nodes.children) {
+      button.disabled = Number(button.dataset.time) <= Date.now();
+      button.setAttribute("aria-pressed", String(Number(button.dataset.time) === value));
+    }
+  }
+  function setTime(ms) {
+    at.value = localTime(ms);
+    $("scheduleHelp").textContent = "准备后请切回游戏，到点直接开始。双机合奏请先校时。";
+    highlightTime();
+  }
+  function fillNodes() {
+    const now = Date.now(), start = (Math.floor(now / 5000) + 1) * 5000;
+    nodes.replaceChildren();
+    for (let i = 0; i < 24; i++) {
+      const ms = start + i * 5000, value = localTime(ms);
+      const button = el("button", "", value.slice(11));
+      button.title = value.replace("T", " ");
+      button.dataset.time = ms;
+      button.onclick = () => setTime(ms);
+      nodes.append(button);
+    }
+    highlightTime();
+  }
+  $("scheduleRefresh").onclick = fillNodes;
+  at.oninput = highlightTime;
+  for (const button of $("scheduleOffsets").children)
+    button.onclick = () => setTime(Date.now() + 1000 * Number(button.dataset.seconds));
+  $("stageSchedule").onclick = () => {
+    $("scheduleSong").textContent = setlist ? setlist.name + " · 连弹 " + setlist.playlist.length + " 首" :
+      current().project.title + " · 第 " + from.value + "–" + to.value + " 小节";
+    setTime(Date.now());
+    if (lastState === "scheduled") $("scheduleHelp").textContent = stateLabel.textContent.split(" · ")[0] + "，关闭面板会保留原预约。";
+    fillNodes();
+    schedule.showModal();
+    nodeTimer = setInterval(() => {
+      if (nodes.lastElementChild && +nodes.lastElementChild.dataset.time <= Date.now()) fillNodes();
+      else highlightTime();
+    }, 500);
+  };
+  schedule.addEventListener("close", () => clearInterval(nodeTimer));
+  $("scheduleCancel").onclick = () => { action("stop"); schedule.close(); };
+  $("scheduleArm").onclick = async () => {
+    const ms = Date.parse(at.value);
+    if (!at.checkValidity() || !Number.isFinite(ms) || ms <= Date.now()) {
+      $("scheduleHelp").textContent = "请选择晚于现在的时间。";
+      return;
+    }
+    $("scheduleArm").disabled = true;
+    try {
+      await send("schedule", { at: ms });
+      schedule.close();
+    } catch (e) { $("scheduleHelp").textContent = e.message; }
+    finally { $("scheduleArm").disabled = false; }
+  };
   $("stagePause").onclick = () => action(lastState === "playing" ? "pause" : "resume");
   $("stageStop").onclick = () => action("stop");
   window.addEventListener("pagehide", () => {
@@ -311,5 +478,5 @@ window.ScorePlayer = function ({ $, el, flush, renderScore, libraryApi, toast, d
     return window.ScoreCore.makeEvents(opts.project, current().compiled, opts.selected,
       document.querySelector('input[name="mode"]:checked').value, opts);
   }
-  return { songChanged, scoreRendered, planSettings };
+  return { client, songChanged, scoreRendered, planSettings, playlistView: () => track };
 };

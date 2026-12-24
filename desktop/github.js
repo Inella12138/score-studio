@@ -89,7 +89,7 @@ function readArchive(zip) {
     const name = zip.subarray(pos + 46, pos + 46 + length), full = decoder.decode(name);
     if (!full.startsWith(prefix)) continue;
     const path = full.slice(prefix.length);
-    if (!/^scores\/[^/\\]+\.score\.json$/.test(path)) continue;
+    if (path !== "scores/categories.json" && !/^scores\/[^/\\]+\.score\.json$/.test(path)) continue;
     const local = zip.readUInt32LE(pos + 42), method = zip.readUInt16LE(pos + 10);
     const packed = zip.readUInt32LE(pos + 20), size = zip.readUInt32LE(pos + 24);
     total += size;
@@ -139,7 +139,8 @@ async function snapshot(token) {
   const commit = await api(`${repoPath}/git/commits/${ref.object.sha}`, { token });
   const tree = await api(`${repoPath}/git/trees/${commit.tree.sha}?recursive=1`, { token });
   if (tree.truncated) throw new Error("远程曲库目录过大，未继续同步。");
-  return { head: ref.object.sha, tree: commit.tree.sha, files: tree.tree.filter(e => e.type === "blob" && /^scores\/[^/]+\.score\.json$/i.test(e.path)) };
+  return { head: ref.object.sha, tree: commit.tree.sha, files: tree.tree.filter(e => e.type === "blob" &&
+    (e.path === "scores/categories.json" || /^scores\/[^/]+\.score\.json$/i.test(e.path))) };
 }
 async function blob(sha, token) {
   if (!token && cached?.blobs.has(sha)) return Buffer.from(cached.blobs.get(sha));

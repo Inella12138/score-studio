@@ -9,7 +9,7 @@
   }
   const key="ss-phone", states = {
     offline:"引擎离线", connecting:"引擎连接中", idle:"等待选曲", ready:"已就绪", loading:"准备中",
-    countdown:"倒计时",playing:"演奏中",paused:"已暂停",focus:"已失焦",finished:"已结束",target:"等待游戏窗口",invalid:"引擎数据错误"
+    scheduled:"已定时",countdown:"倒计时",playing:"演奏中",paused:"已暂停",focus:"已失焦",finished:"已结束",target:"等待游戏窗口",invalid:"引擎数据错误"
   };
   let secret="", paired=false, online=false, waiting=false, timer, catalog=[], score, id, view="pair";
   let status={}, sending=false, pollNumber=0, pickingEnd=false, rows=[], lastBar=-1, requestId=0, savedSearch=0;
@@ -137,7 +137,7 @@
     const s=Math.floor(ms/1000);
     return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
   }
-  const busy=()=>["countdown","playing","paused","focus","loading"].includes(status.state);
+  const busy=()=>["scheduled","countdown","playing","paused","focus","loading"].includes(status.state);
   function render() {
     if (!paired) return;
     const r=status, cur=r.current;
@@ -173,10 +173,10 @@
     const tips={
       playing:"正在演奏 · 修改设置后点重新演奏生效",focus:"请回到原游戏窗口，再点继续",
       paused:"演奏已暂停",countdown:"准备中，请保持游戏窗口在前台",finished:"本段演奏结束",
-      target:"请切回游戏，在游戏里按 Ctrl + Alt + G 绑定窗口后再开始",invalid:"演奏数据有误，请在电脑上重新连接引擎"
+      target:"请切回游戏，在游戏里按 Ctrl + Alt + ] 绑定窗口后再开始",invalid:"演奏数据有误，请在电脑上重新连接引擎"
     };
     label("hint",!online?"连接中断，正在重连…":r.message||tips[state]||
-      (r.busy?"开始后将接管电脑上的演奏":r.bound?"已绑定 · 请保持游戏窗口在前台":"在游戏按 Ctrl + Alt + G 绑定窗口，原神可直接开始"));
+      (r.busy?"开始后将接管电脑上的演奏":r.bound?"已绑定 · 请保持游戏窗口在前台":"在游戏按 Ctrl + Alt + ] 绑定窗口，原神可直接开始"));
     label("rules","按电脑上保存的小节模式例外演奏。手机调整只用于本次演奏。");
   }
   async function poll() {

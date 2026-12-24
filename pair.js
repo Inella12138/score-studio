@@ -26,8 +26,8 @@ window.ScorePair = function ({ $, libraryApi }) {
       set("phonePeer","来自 " + s.pending.address + " 的请求");
     } else if (s.online) {
       set("phoneConnection", (s.active ? "手机已连接" : "已配对 · 等待手机返回") + "　" + s.address);
-      set("phoneWindow", s.bound ? "已绑定游戏窗口。切换游戏后可在新窗口按 Ctrl + Alt + G 重新绑定。" :
-        "进入游戏的演奏界面，按 Ctrl + Alt + G 绑定窗口。原神客户端在前台时可直接用手机开始。");
+      set("phoneWindow", s.bound ? "已绑定游戏窗口。切换游戏后可在新窗口按 Ctrl + Alt + ] 重新绑定。" :
+        "进入游戏的演奏界面，按 Ctrl + Alt + ] 绑定窗口。原神客户端在前台时可直接用手机开始。");
       set("phoneSong",s.song ? "手机当前曲目　" + s.song : "在手机上选择曲目即可开始");
     } else {
       $("phoneQR").hidden = !s.qr;

@@ -1,6 +1,7 @@
 "use strict";
 const crypto = require("node:crypto"), { setTimeout: delay } = require("node:timers/promises");
 const github = require("./github");
+const categories = require("./categories");
 const upstream = `${github.OWNER}/${github.REPO}`, repoPath = github.repoPath;
 function account(login) {
   if (typeof login !== "string" || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(login) || login.includes("--"))
@@ -16,7 +17,7 @@ function sameAccount(first, second) {
 }
 function fingerprint(changes) {
   const entries = changes.map(({ name, data }) => {
-    if (typeof name !== "string" || !name.endsWith(".score.json") || name.length > 180 || name.startsWith(".") ||
+    if (typeof name !== "string" || (name !== categories.FILE && !name.endsWith(".score.json")) || name.length > 180 || name.startsWith(".") ||
         /[<>:"/\\|?*\x00-\x1f]/.test(name) || !Buffer.isBuffer(data))
       throw new Error("只能提交预览中的 scores 曲谱 JSON 文件");
     return [name, crypto.createHash("sha256").update(data).digest("hex")];
@@ -98,7 +99,7 @@ async function submit({ api, token, actor, snapshot, changes, pending, wait = de
   }
   // Forks share upstream objects; never refresh or write the fork's default branch.
   const newTree = await api(`${source}/git/trees`, { method: "POST", token, body: { base_tree: snapshot.tree, tree } });
-  const title = `更新曲库：${changes.length} 首曲谱`;
+  const title = "更新曲库：" + categories.summary(changes);
   const commit = await api(`${source}/git/commits`, { method: "POST", token,
     body: { message: title, tree: newTree.sha, parents: [snapshot.head] } });
   await api(`${source}/git/refs/heads/${branch}`, { method: "PATCH", token, body: { sha: commit.sha, force: false } });

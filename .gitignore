@@ -7,3 +7,6 @@ bin/
 artifacts/
 /scores/*.exports/
 /ScoreStudio-preview.exe
+/ScoreStudio-catalog-preview.exe
+/Microsoft.Web.WebView2.*.dll
+/WebView2Loader.dll

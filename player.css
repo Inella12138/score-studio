@@ -56,6 +56,42 @@ body.desktop-workspace.performing .score-scroll{min-height:0;max-height:none;fle
 .stage-controls input[type=number]{width:68px;padding:5px 4px 5px 8px;font-variant-numeric:tabular-nums}
 .stage-controls #playDelay{width:62px}
 .stage-controls button:hover,#stageRules:hover{background:#e8eee7}
+#miniSettings{font-size:12px;border-radius:7px;padding:6px 10px;height:34px}
+#miniDialog{width:760px;max-width:94vw}
+#miniDialog label{display:flex;align-items:center;gap:10px;font-size:14px;margin:10px 0}
+#miniDialog [hidden]{display:none!important}
+#miniDialog select{margin-left:auto;width:62%;padding:8px 12px;min-width:0;border:1px solid #d7dfd1;border-radius:7px;background:#fcfcf8;color:var(--ink)}
+#miniDialog[open]{display:flex;flex-direction:column;max-height:94vh;overflow:hidden}
+#miniDialog .dialog-body{overflow:auto}
+#miniDialog .dialog-head,#miniDialog .dialog-foot{flex:none}
+.mini-sample{display:grid;place-items:center;padding:18px 6px;background:#e6ece3;border-radius:10px;margin-top:18px}
+#miniPreview{max-width:100%;height:auto;border-radius:12px;box-shadow:0 4px 14px #1f332927}
+#scheduleDialog{width:540px;max-height:94vh}
+#scheduleDialog .dialog-body{padding:18px 24px}
+#scheduleSong{margin-bottom:14px;color:var(--green);font-weight:600;overflow-wrap:anywhere}
+#scheduleDialog label,.node-heading,#scheduleHelp{color:#617261;font-size:13px}
+#scheduleAt{width:100%;margin:6px 0 10px;padding:9px 12px;font-size:16px;font-variant-numeric:tabular-nums}
+#scheduleOffsets,#scheduleNodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#scheduleNodes{grid-template-columns:repeat(4,minmax(0,1fr))}
+#scheduleNodes button,#scheduleOffsets button{font-variant-numeric:tabular-nums;font-size:13px;padding:6px}
+#scheduleNodes [aria-pressed=true]{background:var(--green);color:white}
+.node-heading{display:flex;align-items:center;justify-content:space-between;margin:14px 0 5px}
+#scheduleRefresh{border:0;background:transparent;color:var(--green);padding:4px;font-size:12px}
+#scheduleHelp{margin:14px 0 0}
+#scheduleDialog[open]{display:flex;flex-direction:column;overflow:hidden}
+#scheduleDialog .dialog-body{overflow:auto}
+#scheduleDialog .dialog-foot,#scheduleDialog .dialog-head{flex:none}
+@media(max-height:780px){
+  #scheduleDialog .dialog-head,#scheduleDialog .dialog-foot{padding:10px 22px}
+  #scheduleDialog .eyebrow{display:none}
+  #scheduleDialog .dialog-body{padding:10px 22px}
+  #scheduleDialog h2{margin:0;font-size:21px}
+  #scheduleSong{margin-bottom:4px}
+  #scheduleAt{padding:5px 10px;margin:3px 0 7px}
+  #scheduleNodes{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #scheduleNodes button{padding:5px 1px;font-size:12px}
+  .node-heading,#scheduleHelp{margin-top:6px}
+}
 .stage-buttons{margin-left:auto;gap:7px}
 .stage-buttons button{white-space:nowrap}
 .stage-buttons button.primary{color:white;background:var(--green);padding:6px 18px;border-color:var(--green)}
@@ -68,6 +104,37 @@ body.desktop-workspace.performing .score-scroll{min-height:0;max-height:none;fle
 #engineRetry{padding:1px 6px;color:var(--green)}
 .key-guide{margin-left:auto;font-size:10px}
 .performing #toast{bottom:145px;z-index:25}
+#playlistOpen,#playlistExit{color:var(--green);padding:6px 11px;font-size:13px}
+#playlistOpen{background:#e5ede3;border-color:#bdcdbc}
+#playlistNow{font-size:13px;color:var(--green);margin-top:6px;overflow-wrap:anywhere}
+.playing-list #stageVoices,.playing-list #stageMode,.playing-list #stageRules,.playing-list #stageMarkers,
+.playing-list #playAll,.playing-list #playAll+label,.playing-list .stage-hint{display:none}
+.playing-list #score .measure{cursor:default}
+#playlistDialog{width:min(920px,94vw)}
+#playlistFields{margin:0;padding:0;border:0;min-width:0}
+#playlistDialog .dialog-head{padding:14px 22px 10px}
+#playlistDialog h2{margin:0}
+.playlist-tools{display:flex;align-items:center;gap:10px;font-size:13px;min-height:36px;flex-wrap:wrap}
+#playlistFields>.playlist-tools{padding:14px 22px}
+#playlistPick,#playlistName,#playlistSearch{flex:1;min-width:100px;height:36px}
+#playlistPick{background:white;border:1px solid var(--line);border-radius:6px;padding:5px;color:var(--ink)}
+#playlistFields button{font-size:13px;padding:7px 11px}
+#playlistDelete,#playlistDialog .warning{color:#a54132}
+.playlist-panes{display:grid;grid-template-columns:1fr 1.12fr;border-top:1px solid var(--line)}
+.playlist-panes section{padding:16px 20px;min-width:0}
+.playlist-panes section:first-child{background:#f1f4ed;border-right:1px solid var(--line)}
+#playlistGap{width:66px}
+#playlistCount{margin-right:auto;color:var(--green)}
+.playlist-rows{height:clamp(160px,42vh,460px);overflow:auto;scrollbar-width:thin;margin-top:10px}
+#playlistFields .playlist-item{display:flex;align-items:center;gap:7px;border:0;width:100%;min-height:47px;padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);border-radius:0;font-size:13px}
+#playlistSongs button:not(:hover){background:transparent}
+.playlist-item span{flex:1;overflow-wrap:anywhere}
+.playlist-item small{display:block;color:var(--muted);font-size:11px}
+.playlist-item b{font:20px/1 sans-serif;color:var(--green)}
+#playlistFields .playlist-item button{padding:3px 7px;font-size:15px;line-height:1.25}
+#playlistDialog .dialog-foot{align-items:center;flex-wrap:wrap}
+#playlistDialog .dialog-foot>div{flex:1 1 230px;color:var(--green);font-size:13px;overflow-wrap:anywhere}
+@media(max-width:690px){.playlist-panes{grid-template-columns:1fr}.playlist-rows{height:22vh}.playlist-panes section{padding:9px 14px}}
 @media(max-width:1250px){body.desktop-workspace.performing #editorMain{padding:12px;gap:10px}.stage-controls{gap:8px}.stage-buttons{gap:5px}#transport{padding:10px 12px}.stage-line h1{font-size:21px}.key-guide{margin-left:0}}
 @media(max-width:930px){.stage-line h1{width:100%}.stage-buttons{margin-left:0}.performing .stage-hint{display:none}.stage-help .key-guide{display:none}}
 @media(max-height:650px){.performing .topbar{min-height:50px;padding:5px 16px}.performing .stage-help .key-guide{display:none}.performing #stageMarkers{margin-top:3px}}

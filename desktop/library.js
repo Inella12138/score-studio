@@ -1,6 +1,8 @@
 "use strict";
 const fs = require("node:fs/promises"), path = require("node:path"), crypto = require("node:crypto");
 const C = require("../core"), github = require("./github"), contributions = require("./contributions");
+const categories = require("./categories");
+const checkFile = (name, data) => name === categories.FILE ? categories.parse(data, safeName) : validate(data);
 const gitSha = data => crypto.createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex");
 function safeName(name) {
   if (typeof name !== "string" || !name.endsWith(".score.json") || name.length > 180 ||
@@ -17,6 +19,18 @@ async function atomic(file, data) {
   const temp = `${file}.${crypto.randomUUID()}.tmp`;
   try { await fs.writeFile(temp, data, { flag: "wx" }); await fs.rename(temp, file); }
   finally { await fs.unlink(temp).catch(() => {}); }
+}
+function checkPlaylists(lists) {
+  if (!Array.isArray(lists) || lists.length > 100) throw Error("最多保存 100 个播放列表");
+  const names = new Set();
+  return lists.map(({name, files, interval}) => {
+    if (typeof name !== "string" || !name.trim() || name.length > 60 || names.has(name.trim()))
+      throw Error("请使用不重复的列表名称，最多 60 个字");
+    names.add(name.trim());
+    if (!Array.isArray(files) || files.length < 1 || files.length > 100 ||
+        !Number.isFinite(interval) || interval < 0 || interval > 60) throw Error("播放列表曲目或间隔无效");
+    return { name: name.trim(), files: files.map(safeName), interval };
+  });
 }
 class Library {
   constructor(root, remote = github) { this.root = root; this.dir = path.join(root, "scores"); this.stateFile = path.join(root, ".local", "sync.json"); this.remote = remote; this.previews = new Map(); this.busy = false; this.artifacts = new (require("./artifacts").Artifacts)(this); }
@@ -44,12 +58,10 @@ class Library {
     const items = [];
     for (const f of await this.files({ tolerateInvalid: true })) {
       if (f.error) {
-        items.push({ name: f.name, title: f.name, valid: false, error: f.error, voices: 0, voiceNames: [], artifactCount: 0, artifacts: [] }); continue;
+        items.push({ name: f.name, title: f.name, valid: false, error: f.error, voices: 0, voiceNames: [] }); continue;
       }
       const updatedAt = (await fs.stat(path.join(this.dir, f.name))).mtime.toISOString();
-      let artifacts = [], artifactError = null;
-      try { artifacts = await this.artifacts.list(f.name, f.sha); } catch (e) { artifactError = e.message; }
-      const base = { name: f.name, sha: f.sha, updatedAt, artifacts, artifactCount: artifacts.length, artifactError };
+      const base = { name: f.name, sha: f.sha, updatedAt };
       try { const p = validate(f.data), compiled = C.compile(p); items.push({ ...base, title: p.title, voices: p.voices.length,
         bpm: p.bpm, meter: p.meter, bars: compiled.bars.length, voiceNames: p.voices.map(v => v.name), valid: true,
         errorCount: compiled.errors.length, firstError: compiled.errors[0] }); }
@@ -68,12 +80,57 @@ class Library {
       return { name, sha: gitSha(data) };
     });
   }
+  async playlists() {
+    try {
+      const data = await require("./artifacts").boundedRead(this.root, path.join(this.root, ".local", "playlists.json"), 4 * 1024 * 1024);
+      return { lists: checkPlaylists(JSON.parse(data.toString("utf8"))), sha: gitSha(data) };
+    } catch (e) {
+      if (e.code === "ENOENT") return { lists: [], sha: null };
+      throw Error("无法读取本机播放列表。" + e.message);
+    }
+  }
+  async savePlaylists({ lists, expectedSha }) {
+    return this.exclusive(async () => {
+      const { sha } = await this.playlists();
+      if (sha !== expectedSha) throw Error("播放列表已在其他窗口更新，请重新打开");
+      const clean = checkPlaylists(lists), data = Buffer.from(JSON.stringify(clean));
+      if (data.length > 4 * 1024 * 1024) throw Error("播放列表文件过大");
+      await atomic(path.join(this.root, ".local", "playlists.json"), data);
+      return { lists: clean, sha: gitSha(data) };
+    });
+  }
+  async categoryFile() {
+    try {
+      const data = await require("./artifacts").boundedRead(this.root, path.join(this.dir, categories.FILE), categories.LIMIT);
+      return { name: categories.FILE, data, sha: gitSha(data), folders: categories.parse(data, safeName) };
+    } catch (e) {
+      if (e.code === "ENOENT") return { name: categories.FILE, sha: null, folders: [] };
+      throw new Error("无法读取曲库分类，请检查 scores/categories.json。" + e.message);
+    }
+  }
+  async changeCategories(body) {
+    return this.exclusive(async () => {
+      const { folders, sha } = await this.categoryFile();
+      if (sha !== body.expectedSha) throw new Error("分类已改变，请刷新曲库后重试");
+      const files = body.action === "move" || body.action === "create" && body.files?.length
+        ? new Set((await this.files({ tolerateInvalid: true })).map(f => f.name)) : null;
+      const data = categories.change(folders, body, files);
+      const next = categories.parse(data, safeName);
+      await atomic(path.join(this.dir, categories.FILE), data);
+      return { folders: next, sha: gitSha(data) };
+    });
+  }
+  async syncFiles(categoriesOnly = false) {
+    const files = categoriesOnly ? [] : await this.files(), catalog = await this.categoryFile();
+    if (catalog.data) files.push(catalog);
+    return files;
+  }
   async stageUpdate(token) {
-    const snapshot = await this.remote.snapshot(token), state = await this.state(), local = new Map((await this.files()).map(f => [f.name, f]));
+    const snapshot = await this.remote.snapshot(token), state = await this.state(), local = new Map((await this.syncFiles()).map(f => [f.name, f]));
     const staged = [];
     const caseNames = new Set();
     for (const entry of snapshot.files) {
-      const name = safeName(entry.path.slice(7)), current = local.get(name);
+      const name = entry.path === "scores/categories.json" ? categories.FILE : safeName(entry.path.slice(7)), current = local.get(name);
       if (caseNames.has(name.toLowerCase())) throw new Error("远程有仅大小写不同的同名曲谱，请先处理命名冲突");
       caseNames.add(name.toLowerCase());
       if (!current && [...local.keys()].some(n => n.toLowerCase() === name.toLowerCase())) throw new Error("本地与远程曲谱名称仅大小写不同，请先统一名称");
@@ -81,12 +138,12 @@ class Library {
       if (current && state.base[name] === entry.sha) continue; // Remote unchanged; keep local edits.
       const data = await this.remote.blob(entry.sha, token);
       if (gitSha(data) !== entry.sha) throw new Error("远程曲谱校验失败");
-      validate(data);
+      checkFile(name, data);
       staged.push({ name, data, sha: entry.sha, conflict: !!current && current.sha !== state.base[name] });
     }
     return { snapshot, state, staged };
   }
-  async update() {
+  async update(resolution) {
     return this.exclusive(async () => {
       // Use Git's noninteractive credential lookup. Never expose the token to the page.
       let token;
@@ -103,7 +160,21 @@ class Library {
           "GitHub 登录已失效，已通过公开曲库更新。可重新登录。";
       }
       const { snapshot, state, staged } = batch, downloaded = [], conflicts = [];
+      let categoryConflict;
       for (const item of staged) {
+        if (item.name === categories.FILE && item.conflict) {
+          const local = await this.categoryFile();
+          if (resolution?.remote === item.sha && resolution.local === local.sha && ["local", "remote"].includes(resolution.keep)) {
+            const keepLocal = resolution.keep === "local";
+            await atomic(path.join(this.root, ".local", "conflicts", crypto.randomUUID() + "-categories.json"), keepLocal ? item.data : local.data);
+            state.base[item.name] = item.sha;
+            if (keepLocal) continue;
+            item.conflict = false;
+          } else {
+            categoryConflict = { local: local.sha, remote: item.sha };
+            continue;
+          }
+        }
         if (item.conflict) {
           const dest = path.join(this.root, ".local", "conflicts", `${Date.now()}-${crypto.randomUUID()}-${item.name}`);
           await atomic(dest, item.data); conflicts.push(item.name);
@@ -113,26 +184,28 @@ class Library {
       }
       state.head = snapshot.head;
       await atomic(this.stateFile, JSON.stringify(state, null, 2));
-      return { downloaded, conflicts, message: source + (conflicts.length ? "本地修改已保留，远程副本放在 .local/conflicts，请比较后另存。已阻止冲突覆盖。" : "本地未上传修改已保留。远程删除不会删除本地曲谱。") };
+      return { downloaded, conflicts, ...(categoryConflict && { categoryConflict }), message: source + (conflicts.length ? "本地修改已保留，远程副本放在 .local/conflicts，请比较后另存。已阻止冲突覆盖。" : "远程删除不会删除本地曲谱。") };
     });
   }
-  async prepare() {
+  async prepare(categoriesOnly = false) {
     return this.exclusive(async () => {
       const token = await this.remote.credential(), identity = await contributions.identity(this.remote.api, token);
       const submission = identity.login.toLowerCase() === github.OWNER.toLowerCase() ? "direct" : "pull_request";
       const snapshot = await this.remote.snapshot(token), state = await this.state();
-      const remote = new Map(snapshot.files.map(e => [e.path.slice(7), e.sha])), files = await this.files(), changes = [];
+      const remote = new Map(snapshot.files.map(e => [e.path.slice(7), e.sha])), files = await this.syncFiles(categoriesOnly), changes = [];
       for (const f of files) {
         if (!remote.has(f.name) && [...remote.keys()].some(n => n.toLowerCase() === f.name.toLowerCase())) throw new Error(`「${f.name}」与远程文件名仅大小写不同，请统一名称后重试`);
         if (remote.get(f.name) === f.sha) continue;
         if (remote.has(f.name) && remote.get(f.name) !== state.base[f.name]) throw new Error(`远程已修改「${f.name}」，请先更新曲库并解决冲突`);
         if (!remote.has(f.name) && state.base[f.name]) throw new Error(`「${f.name}」远程已删除，请先另存新名称，避免意外恢复已删除曲谱`);
-        validate(f.data); changes.push({ name: f.name, sha: f.sha, data: f.data, action: remote.has(f.name) ? "修改" : "新增" });
+        checkFile(f.name, f.data); changes.push({ name: f.name, sha: f.sha, data: f.data, action: remote.has(f.name) ? "修改" : "新增" });
       }
       if (changes.length > 100) throw new Error("单次最多上传 100 首曲谱");
       const id = crypto.randomUUID(); this.previews.clear();
-      this.previews.set(id, { changes, identity, submission, head: snapshot.head, tree: snapshot.tree, expires: Date.now() + 600000 });
+      this.previews.set(id, { changes, categoriesOnly, identity, submission, head: snapshot.head, tree: snapshot.tree, expires: Date.now() + 600000 });
+      const manifest = changes.find(change => change.name === categories.FILE);
       return { id, changes: changes.map(({ name, action }) => ({ name, action })), repository: `${github.OWNER}/${github.REPO}`,
+        ...(manifest && { folders: files.find(f => f.name === categories.FILE).folders }),
         public: true, submission, actor: identity.login };
     });
   }
@@ -140,7 +213,7 @@ class Library {
     return this.exclusive(async () => {
       const preview = this.previews.get(id); this.previews.delete(id);
       if (!preview || preview.expires < Date.now()) throw new Error("上传预览已过期，请重新预览");
-      const now = new Map((await this.files()).map(f => [f.name, f.sha]));
+      const now = new Map((await this.syncFiles(preview.categoriesOnly)).map(f => [f.name, f.sha]));
       if (preview.changes.some(f => now.get(f.name) !== f.sha)) throw new Error("预览后曲谱发生变化，请重新预览");
       const token = await this.remote.credential(), identity = await contributions.identity(this.remote.api, token);
       if (!contributions.sameAccount(preview.identity, identity)) throw new Error("GitHub 账号在预览后已更换，请重新预览");
@@ -161,12 +234,12 @@ class Library {
         tree.push({ path: `scores/${f.name}`, mode: "100644", type: "blob", sha: blob.sha });
       }
       const newTree = await api(`${repoPath}/git/trees`, { method: "POST", token, body: { base_tree: preview.tree, tree } });
-      const commit = await api(`${repoPath}/git/commits`, { method: "POST", token, body: { message: `更新曲库：${preview.changes.length} 首曲谱`, tree: newTree.sha, parents: [preview.head] } });
+      const commit = await api(`${repoPath}/git/commits`, { method: "POST", token, body: { message: "更新曲库：" + categories.summary(preview.changes), tree: newTree.sha, parents: [preview.head] } });
       await api(`${repoPath}/git/refs/heads/main`, { method: "PATCH", token, body: { sha: commit.sha, force: false } });
       const state = await this.state();
       for (const f of preview.changes) state.base[f.name] = f.sha;
       state.head = commit.sha; await atomic(this.stateFile, JSON.stringify(state, null, 2));
-      return { message: `已上传 ${preview.changes.length} 首曲谱`, commit: commit.sha };
+      return { message: "已上传 " + categories.summary(preview.changes), commit: commit.sha };
     });
   }
 }

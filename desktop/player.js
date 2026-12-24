@@ -12,11 +12,16 @@ function executable() {
 }
 
 // Only numeric times, event types and piano letters cross the elevation boundary.
-function encodeLoad(id, { project, selected, mode, first, last, speed, delay, loop }) {
-  core.validateProject(project);
-  if (!Array.isArray(selected) || selected.some(k => !project.voices.some(v => v.id === k)) ||
-      !Number.isFinite(delay) || delay < 0 || delay > 60 || typeof loop !== "boolean") throw Error("演奏设置无效");
-  const plan = core.makeEvents(project, core.compile(project), selected, mode, { first, last, speed });
+function encodeLoad(id, options) {
+  const { project, selected, mode, first, last, speed, delay, loop } = options;
+  if (!Number.isFinite(delay) || delay < 0 || delay > 60 || typeof loop !== "boolean") throw Error("演奏设置无效");
+  let plan;
+  if (options.playlist !== undefined) plan = core.makePlaylist(options);
+  else {
+    core.validateProject(project);
+    if (!Array.isArray(selected) || selected.some(k => !project.voices.some(v => v.id === k))) throw Error("演奏设置无效");
+    plan = core.makeEvents(project, core.compile(project), selected, mode, { first, last, speed });
+  }
   if (plan.errors.length) throw Error(plan.errors[0].message);
   if (!plan.events.length) throw Error("这个区间没有可演奏的音符");
   const lines = plan.events.map(e => [e.t.toFixed(6), e.type, e.keys].join(","));
@@ -58,13 +63,14 @@ class Player {
           if (this.socket !== socket) return;
           if (row === "bound" || row === "unbound") { this.bound = row === "bound"; continue; }
           if (row === "denied") return this.close("已取消管理员授权，可继续编辑或重试");
-          const m = /^(\d+) (idle|ready|countdown|playing|paused|focus|target|finished|invalid) (-?\d+) (\d+)$/.exec(row);
+          const m = /^(\d+) (idle|ready|scheduled|countdown|playing|paused|focus|target|finished|invalid) (-?\d+) (\d+)(?: (\d{14}))?$/.exec(row);
           if (!m || +m[1] !== this.revision || (m[2] === "idle" && this.owner)) continue;
           clearTimeout(this.timeout);
           if (this.state === "connecting" && this.phone) socket.write("enable 0\n");
           this.state = m[2];
           this.position = Number(m[3]);
           this.held = Number(m[4]);
+          this.scheduled = m[5];
           this.message = "";
         }
         if (buffer.length > 256) socket.destroy();
@@ -101,6 +107,7 @@ class Player {
   }
   status(client) {
     return { state: this.state, message: this.message, position: this.position, revision: this.revision,
+      ...(this.state === "scheduled" && { scheduled: this.scheduled }),
       phone: !!this.phone && this.owner === this.phone, busy: Boolean(this.owner && this.owner !== client) };
   }
   setPhone(client) {
@@ -127,11 +134,22 @@ class Player {
       this.socket.write("clear " + rev + "\n");
       if (action === "load") {
         this.owner = client;
-        this.socket.write(payload + "\n");
+        this.socket.write((this.phone === client ? "phone-" : "") + payload + "\n");
       }
     } else {
-      if (!["start", "pause", "resume", "stop"].includes(action)) throw Error("未知演奏指令");
+      if (!["start", "pause", "resume", "stop", "schedule"].includes(action)) throw Error("未知演奏指令");
       if (this.owner !== client || this.revision !== body.revision) throw Error("曲谱已切换，请重新进入演奏模式");
+      if (action === "schedule" && (this.phone === client || !["ready","target","finished","scheduled"].includes(this.state)))
+        throw Error("请在电脑上停止演奏后设置定时");
+      if (action === "schedule") {
+        const time = new Date(body.at);
+        if (!Number.isSafeInteger(body.at) || !Number.isFinite(time.valueOf()) || body.at % 1000 ||
+            time.getFullYear() > 9999 || body.at <= Date.now()) throw Error("请选择晚于现在的本地时间");
+        const stamp = [time.getFullYear(), time.getMonth()+1, time.getDate(), time.getHours(), time.getMinutes(), time.getSeconds()]
+          .map(n => String(n).padStart(2,"0")).join("");
+        this.socket.write("schedule " + this.revision + " " + stamp + "\n");
+        return this.status(client);
+      }
       const prefix = this.phone === client && ["start","resume"].includes(action) ? "phone-" : "";
       this.socket.write(prefix + action + " " + this.revision + "\n");
     }

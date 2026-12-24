@@ -3,13 +3,11 @@ const http = require("node:http"), fs = require("node:fs/promises"), path = requ
 const { Library } = require("./library"), github = require("./github");
 const childProcess = require("node:child_process");
 const { checkedPath } = require("./artifacts");
-const { ArtifactTrash } = require("./trash");
 const { Player } = require("./player");
 const { Remote } = require("./remote");
 const ROOT = path.resolve(__dirname, "..");
 function createServer(root = ROOT) {
   const library = new Library(root), token = crypto.randomBytes(32).toString("hex");
-  const trash = new ArtifactTrash(library);
   const player = new Player();
   const remote = new Remote(library, player);
   const editorConnections = new Set();
@@ -22,8 +20,10 @@ function createServer(root = ROOT) {
     editorConnections.clear();
   }
   const assets = { "/": ["index.html", "text/html"], "/index.html": ["index.html", "text/html"],
+    "/catalog.js": ["catalog.js", "application/javascript"], "/catalog.css": ["catalog.css", "text/css"],
     "/pair.js": ["pair.js", "application/javascript"], "/pair.css": ["pair.css", "text/css"],
     "/player.js": ["player.js", "application/javascript"], "/player.css": ["player.css", "text/css"],
+    "/mini.js": ["mini.js", "application/javascript"], "/playlist.js": ["playlist.js", "application/javascript"],
     "/app.js": ["app.js", "application/javascript"], "/core.js": ["core.js", "application/javascript"], "/style.css": ["style.css", "text/css"],
     "/assets/icon.png": ["assets/icon.png", "image/png"], "/explorer.css": ["explorer.css", "text/css"] };
   const server = http.createServer(async (req, res) => {
@@ -46,7 +46,14 @@ function createServer(root = ROOT) {
         res.writeHead(200, { "Content-Type": "application/json;charset=utf-8" });
         res.flushHeaders();
         editorConnections.add(res);
-        res.on("close", () => editorConnections.delete(res));
+        const client = url.searchParams.get("client");
+        res.on("close", () => {
+          editorConnections.delete(res);
+          // Closing an embedded WebView may skip pagehide. Disarm its own playback on disconnect.
+          if (!shuttingDown && client && player.owner === client && player.phone !== client) {
+            try { player.command({ action: "leave", client }); } catch { /* engine already disconnected */ }
+          }
+        });
         return;
       }
       let body = {};
@@ -57,13 +64,15 @@ function createServer(root = ROOT) {
       }
       if (url.pathname === "/api/remote" && req.method === "POST" && !shuttingDown) return json(200, await remote.manage(body));
       if (url.pathname === "/api/player" && req.method === "POST" && !shuttingDown) return json(200, player.command(body));
-      if (url.pathname === "/api/list" && req.method === "GET") return json(200, { files: await library.list(), repository: `${github.OWNER}/${github.REPO}` });
+      if (url.pathname === "/api/list" && req.method === "GET") {
+        const { folders, sha, error } = await library.categoryFile().catch(e => ({ folders: [], error: e.message }));
+        return json(200, { files: await library.list(), categories: { folders, sha, error }, repository: `${github.OWNER}/${github.REPO}` });
+      }
+      if (url.pathname === "/api/playlists" && req.method === "GET") return json(200, await library.playlists());
+      if (url.pathname === "/api/playlists" && req.method === "POST") return json(200, await library.savePlaylists(body));
+      if (url.pathname === "/api/categories" && req.method === "POST") return json(200, await library.changeCategories(body));
       if (url.pathname === "/api/read" && req.method === "GET") return json(200, await library.read(url.searchParams.get("name")));
       if (url.pathname === "/api/artifacts/export" && req.method === "POST") return json(200, await library.artifacts.export(body));
-      if (url.pathname === "/api/artifacts" && req.method === "GET") return json(200, { artifacts: await library.artifacts.list(url.searchParams.get("name")) });
-      if (url.pathname === "/api/artifact" && req.method === "GET") return json(200, await library.artifacts.read(url.searchParams.get("name"), url.searchParams.get("id")));
-      if (url.pathname === "/api/artifacts/trash" && req.method === "GET") return json(200, await trash.summary());
-      if (url.pathname === "/api/artifacts/trash/empty" && req.method === "POST") return json(200, await trash.empty(body));
       if (url.pathname === "/api/artifacts/reveal" && req.method === "POST") {
         const { metadata } = await library.artifacts.read(body.name, body.id);
         const file = await checkedPath(root, path.join(root, metadata.relativePath));
@@ -74,11 +83,9 @@ function createServer(root = ROOT) {
               `Windows 无法定位此文件，可复制完整路径到文件管理器中打开：${file}`)) : resolve()));
         return json(200, { revealed: true, id: metadata.id, fileName: metadata.fileName, relativePath: metadata.relativePath, absolutePath: file });
       }
-      if (url.pathname === "/api/artifacts/delete" && req.method === "POST") return json(200, await library.artifacts.remove(body.name, body.id));
-      if (url.pathname === "/api/artifacts/clean-stale" && req.method === "POST") return json(200, await library.artifacts.cleanStale(body.name));
       if (url.pathname === "/api/save" && req.method === "POST") return json(200, await library.save(body.name, body.project, body.expectedSha));
-      if (url.pathname === "/api/update" && req.method === "POST") return json(200, await library.update());
-      if (url.pathname === "/api/preview" && req.method === "POST") return json(200, await library.prepare());
+      if (url.pathname === "/api/update" && req.method === "POST") return json(200, await library.update(body.resolution));
+      if (url.pathname === "/api/preview" && req.method === "POST") return json(200, await library.prepare(body.categoriesOnly === true));
       if (url.pathname === "/api/upload" && req.method === "POST") return json(200, await library.upload(body.id));
       if (url.pathname === "/api/login" && req.method === "POST") return json(200, await github.login());
       return json(404, { error: "未找到" });

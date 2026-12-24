@@ -62,6 +62,100 @@ async function fixture(t) {
   };
   return { root, remote, state, library: new Library(root, remote) };
 }
+test("categories move in bulk, sync independently of drafts and preserve the original scores", async t => {
+  const { library, root, state, remote } = await fixture(t);
+  const files = ["甲.score.json", "乙.score.json"];
+  for (const name of files) state.files.set(name, data(name));
+  await library.update();
+  const first = await library.changeCategories({ action: "create", name: "崩坏3", expectedSha: null });
+  await assert.rejects(library.changeCategories({ action: "create", name: "崩坏3", expectedSha: first.sha }), /重复/);
+  await assert.rejects(library.changeCategories({ action: "move", folder: "崩坏3", files, expectedSha: null }), /已改变/);
+  const moved = await library.changeCategories({ action: "move", folder: "崩坏3", files, expectedSha: first.sha });
+  assert.deepEqual(moved.folders[0].scores, [...files].sort());
+  assert.equal((await library.list()).length, 2);
+  await library.save("草稿.score.json", JSON.parse(data("草稿")), null);
+  assert.equal((await library.prepare()).changes.length, 2);
+  const plan = await library.prepare(true);
+  assert.deepEqual(plan.changes, [{ name: "categories.json", action: "新增" }]);
+  assert.deepEqual(plan.folders, moved.folders);
+  await library.upload(plan.id);
+  const tree = state.calls.find(c => c.route.endsWith("/trees")).options.body.tree;
+  assert.deepEqual(tree.map(f => f.path), ["scores/categories.json"]);
+  state.files.set("categories.json", (await library.categoryFile()).data);
+  const second = new Library(path.join(root, "second"), remote);
+  await second.update();
+  assert.deepEqual((await second.categoryFile()).folders, moved.folders);
+  const renamed = await second.changeCategories({ action: "rename", folder: "崩坏3", name: "练习", expectedSha: moved.sha });
+  const empty = await second.changeCategories({ action: "move", folder: "", files, expectedSha: renamed.sha });
+  assert.deepEqual(empty.folders, [{ name: "练习", scores: [] }]);
+  const removed = await second.changeCategories({ action: "remove", folder: "练习", expectedSha: empty.sha });
+  assert.deepEqual(removed.folders, []);
+  for (const name of files) assert.equal((await second.read(name)).sha, gitSha(state.files.get(name)));
+});
+test("nested categories sync, move as a subtree and promote children without replacing a sibling", async t => {
+  const { library, root, state, remote } = await fixture(t);
+  const [single, song] = ["单曲.score.json", "主题.score.json"];
+  for (const file of [single, song]) state.files.set(file, data(file));
+  state.files.set("categories.json", Buffer.from(JSON.stringify({ version: 1, folders: [{ name: "原神", scores: [single] }] })));
+  await library.update();
+  async function change(cmd) {
+    return library.changeCategories({ ...cmd, expectedSha: (await library.categoryFile()).sha });
+  }
+  await change({ action: "create", name: "至冬", parent: "原神" });
+  await change({ action: "create", name: "主题", parent: "原神/至冬", files: [song] });
+  await change({ action: "create", name: "主题", parent: "原神" });
+  const initial = await library.categoryFile();
+  assert.equal(JSON.parse(initial.data).version, 2);
+  await assert.rejects(change({ action: "create", parent: "原神", name: "至冬" }), /重复/);
+  await assert.rejects(change({ action: "create", parent: "不存在", name: "主题" }), /不存在/);
+  await assert.rejects(change({ action: "create", name: "原神/城市" }), /斜杠/);
+  await assert.rejects(change({ action: "rename", folder: "原神", parent: "原神/至冬", name: "新名" }), /下级/);
+  await assert.rejects(change({ action: "remove", folder: "原神/至冬" }), /重复/);
+  assert.equal((await library.categoryFile()).sha, initial.sha);
+  await change({ action: "rename", folder: "原神/主题", name: "音乐" });
+  await change({ action: "rename", folder: "原神/至冬", parent: "原神/音乐", name: "雪国" });
+  const nested = await change({ action: "rename", folder: "原神", name: "提瓦特" });
+  assert.deepEqual(nested.folders.find(f => f.name === "提瓦特/音乐/雪国/主题").scores, [song]);
+  state.files.set("categories.json", (await library.categoryFile()).data);
+  const second = new Library(path.join(root, "second"), remote);
+  await second.update();
+  assert.deepEqual((await second.categoryFile()).folders, nested.folders);
+  await change({ action: "move", files: [song], folder: "提瓦特/音乐" });
+  const up = await change({ action: "remove", folder: "提瓦特/音乐" });
+  assert.deepEqual(up.folders.find(f => f.name === "提瓦特").scores, [song, single].sort());
+  assert.ok(up.folders.some(f => f.name === "提瓦特/雪国/主题"));
+  const top = await change({ action: "remove", folder: "提瓦特" });
+  assert.deepEqual(top.folders.map(f => f.name), ["雪国", "雪国/主题"]);
+  assert.equal((await library.list()).length, 2);
+});
+
+for (const keep of ["local", "remote"]) test("concurrent folder edits back up the other version when keeping " + keep, async t => {
+  const { library, root, state } = await fixture(t);
+  const { sha } = await library.changeCategories({ action: "create", name: "本机", expectedSha: null });
+  const local = (await library.categoryFile()).data;
+  const remote = Buffer.from(JSON.stringify({ version: 1, folders: [{ name: "另一台", scores: [] }] }));
+  state.files.set("categories.json", remote);
+  const { categoryConflict } = await library.update();
+  assert.deepEqual(categoryConflict, { local: sha, remote: gitSha(remote) });
+  assert.ok((await library.update({ ...categoryConflict, keep, remote: "obsolete" })).categoryConflict);
+  assert.equal((await library.categoryFile()).sha, sha);
+  assert.equal((await library.update({ ...categoryConflict, keep })).categoryConflict, undefined);
+  assert.deepEqual((await library.categoryFile()).data, keep === "local" ? local : remote);
+  const conflicts = path.join(root, ".local", "conflicts");
+  const entries = await fs.readdir(conflicts);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(await fs.readFile(path.join(conflicts, entries[0])), keep === "local" ? remote : local);
+  assert.equal((await library.prepare()).changes.length, keep === "local" ? 1 : 0);
+});
+test("invalid folder metadata never creates arbitrary paths or overwrites the local index", async t => {
+  const { library, state } = await fixture(t);
+  const original = await library.changeCategories({ action: "create", name: "保留", expectedSha: null });
+  for (const scores of [["../test.score.json"], ["a.score.json", "a.score.json"], ["run.ahk"]]) {
+    state.files.set("categories.json", Buffer.from(JSON.stringify({ version: 1, folders: [{ name: "测试", scores }] })));
+    await assert.rejects(library.update(), /文件名无效|一个分类/);
+    assert.equal((await library.categoryFile()).sha, original.sha);
+  }
+});
 test("library keeps notation errors editable and clears them after saving a fix", async t => {
   const { library } = await fixture(t);
   const project = JSON.parse(data("校验"));

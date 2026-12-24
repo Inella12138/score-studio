@@ -78,7 +78,7 @@ test("sidebar switches the same editor, warns about unsaved changes and persists
   assert.equal($("title").value, "曲子甲", "reselecting the active song cancels a pending different-song read");
   w.fetch = normalFetch;
   let olderList, lists = 0;
-  const rows = artifactCount => ["曲子甲","曲子乙"].map((title,i) => ({ name:`${i}.score.json`,title,voices:1,valid:true,artifactCount:i===0?artifactCount:0,artifacts:[] }));
+  const rows = n => ["曲子甲","曲子乙"].slice(0, n).map((title,i) => ({ name:`${i}.score.json`,title,voices:1,valid:true }));
   w.fetch = (route, opts) => {
     if (route === "/api/list") {
       lists++;
@@ -89,13 +89,11 @@ test("sidebar switches the same editor, warns about unsaved changes and persists
   };
   $("saveProject").click(); await new Promise(r => setImmediate(r));
   $("refreshLibrary").click(); await new Promise(r => setImmediate(r));
-  assert.equal($("navArtifactCount").textContent, "1");
+  assert.equal($("libraryGrid").children.length, 1);
   olderList({ok:true,json:async()=>({files:rows(0)})}); await new Promise(r => setImmediate(r));
-  assert.equal($("navArtifactCount").textContent, "1", "late list results must not hide newly created scripts");
+  assert.equal($("libraryGrid").children.length, 1, "late list results must not hide newer scores");
   w.fetch = normalFetch;
   $("title").value = "还在编辑"; $("title").dispatchEvent(new w.Event("input"));
-  const expand = $("libraryGrid").querySelector(".tree-expand");
-  expand.click(); assert.equal($("title").value, "还在编辑");
   $("toggleSidebar").click(); assert.equal($("editorMain").hidden, false);
   assert.equal($("title").value, "还在编辑");
   assert.equal(w.localStorage.getItem("score-studio.sidebar-collapsed"), "true");

@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 
 internal class Launcher : Form {
     private Process server;
+    private StudioWindow workspace;
     private string url;
     private Label status;
     private Button open;
@@ -91,7 +92,7 @@ internal class Launcher : Form {
         downloadUpdate = new LinkLabel { Text = "查看新版并下载 →", Location = new Point(180, 406),
             AutoSize = true, Visible = false, LinkColor = Color.FromArgb(49, 99, 69) };
         downloadUpdate.LinkClicked += delegate { OpenUpdatePage(); };
-        var note = new Label { Text = "本地优先  ·  曲库同步  ·  声部脚本归档\n启动后此窗口自动收起；双击托盘图标可重新打开。", Location = new Point(36, 444), Size = new Size(570, 48), Font = new Font(Font.FontFamily, 9), ForeColor = Color.FromArgb(146, 156, 134) };
+        var note = new Label { Text = "本地优先  ·  曲库同步  ·  分声部演奏\n启动后此窗口自动收起；双击托盘图标可重新打开。", Location = new Point(36, 444), Size = new Size(570, 48), Font = new Font(Font.FontFamily, 9), ForeColor = Color.FromArgb(146, 156, 134) };
         Controls.AddRange(new Control[] { artwork, caption, title, subtitle, card, open, scores, install, checkUpdates, updateStatus, downloadUpdate, note });
         tray = new NotifyIcon { Icon = this.Icon, Text = "简谱工坊", Visible = true };
         tray.DoubleClick += delegate { ShowPanel(); };
@@ -115,6 +116,7 @@ internal class Launcher : Form {
         Shown += async delegate { StartServer(); await CheckUpdatesAsync(true); };
         FormClosed += delegate {
             updateCancellation.Cancel();
+            if (workspace != null && !workspace.IsDisposed) workspace.Close();
             tray.Dispose();
             try {
                 if (server != null && !server.HasExited) {
@@ -183,7 +185,7 @@ internal class Launcher : Form {
                 if (e.Data != null && e.Data.StartsWith("READY ") && !IsDisposed) BeginInvoke((Action)delegate {
                     if (started) return; started = true; url = e.Data.Substring(6);
                     if (!url.StartsWith("http://127.0.0.1:")) return;
-                    status.Text = "曲库已就绪。\n曲谱、声部与演奏脚本，都在你的音乐空间。"; open.Enabled = true;
+                    status.Text = "曲库已就绪。\n可按分类选曲、编辑曲谱或直接演奏。"; open.Enabled = true;
                     if (FindAhkV2() == null && MessageBox.Show(this, "未检测到已安装的 AutoHotkey v2。\n现在打开离线安装向导吗？选“否”可先编辑曲谱。", "首次使用", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) Install();
                     OpenEditor();
                     if (!panelRequested) Hide();
@@ -228,12 +230,10 @@ internal class Launcher : Form {
     }
     void OpenEditor() {
         if (url == null) return;
-        string edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe");
-        string chrome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe");
-        string browser = File.Exists(edge) ? edge : File.Exists(chrome) ? chrome : null;
         try {
-            if (browser != null) Process.Start(new ProcessStartInfo(browser, "--app=\"" + url + "&managed=1\" --new-window") { UseShellExecute = true });
-            else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            if (workspace != null && !workspace.IsDisposed) { workspace.ShowCatalog(); return; }
+            workspace = new StudioWindow(url, Icon);
+            workspace.Show();
         } catch (Exception e) { MessageBox.Show(this, "无法打开编辑器：" + e.Message); }
     }
 }

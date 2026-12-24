@@ -10,3 +10,4 @@
 *.ico binary
 *.png binary
 scores/*.score.json -text
+scores/categories.json -text

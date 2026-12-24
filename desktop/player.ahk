@@ -47,13 +47,16 @@ Origin := 0
 LastReport := 0
 LastRead := 0
 TimerActive := false
+PhoneScore := false
+ScheduledTime := ""
 OnExit CleanUp
 Report()
 SetTimer Pump, 10
 return
 
+; SC01B is the physical ] key. Ctrl returns to Studio, Ctrl+Alt binds a phone.
 #HotIf !Dry && PhoneEnabled
-^!g::BindPhone()
+^!SC01B::BindPhone()
 #HotIf !Dry && Events.Length && (State = "ready" || State = "target" || State = "finished")
 ^Enter::BeginPlay(true)
 ^NumpadEnter::BeginPlay(true)
@@ -61,8 +64,24 @@ return
 ^p::TogglePlay()
 #HotIf !Dry && Events.Length
 ^SC029::ResetPlay()
-^g::ShowStudio()
+^SC01B::ShowStudio()
 #HotIf
+
+CanSchedule() {
+    return Events.Length && !PhoneScore && (State = "ready" || State = "target" || State = "finished" || State = "scheduled")
+}
+
+ScheduleAt(stamp) {
+    global ScheduledTime, State, Pos
+    if !CanSchedule() || stamp <= A_Now
+        return
+    Pos := 0
+    ScheduledTime := stamp
+    State := "scheduled"
+    Report()
+    if !Dry
+        ToolTip("已预约 " FormatTime(stamp, "HH:mm:ss") " · 请切回游戏窗口")
+}
 
 ShowStudio() {
     global State
@@ -92,7 +111,7 @@ WriteLine(line) {
 Report() {
     global LastReport
     LastReport := ClockMs()
-    WriteLine(Rev " " State " " Round(Pos) " " Held.Count)
+    WriteLine(Rev " " State " " Round(Pos) " " Held.Count (State = "scheduled" ? " " ScheduledTime : ""))
 }
 
 TimerMode(on) {
@@ -121,8 +140,9 @@ CleanUp(*) {
 }
 
 ResetPlay(nextState := "ready") {
-    global State, Pos, NextIndex, Target
+    global State, Pos, NextIndex, Target, ScheduledTime
     Critical
+    ScheduledTime := ""
     ReleaseKeys()
     TimerMode(false)
     if !Dry
@@ -141,7 +161,7 @@ Foreground() {
     try {
         hwnd := WinExist("A")
         cls := WinGetClass("ahk_id " hwnd)
-        if !RegExMatch(cls, "i)^(Chrome_WidgetWin.*|MozillaWindowClass|Progman|WorkerW|Shell_TrayWnd|CabinetWClass|ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|Notepad|#32770)$")
+        if !RegExMatch(cls, "i)^(WindowsForms10.*|Chrome_WidgetWin.*|MozillaWindowClass|Progman|WorkerW|Shell_TrayWnd|CabinetWClass|ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|Notepad|#32770)$")
             return hwnd
     }
     return 0
@@ -241,7 +261,7 @@ TogglePlay() {
 }
 
 Command(line) {
-    global State, Pos, Events, Rev, Duration, RepeatRange, DelayMs, TestFocus
+    global State, Pos, Events, Rev, Duration, RepeatRange, DelayMs, TestFocus, PhoneScore
     args := StrSplit(line, " ",, 6)
     if args.Length < 2 || !RegExMatch(args[2], "^\d+$")
         return
@@ -271,7 +291,11 @@ Command(line) {
         return
     }
     switch cmd {
-        case "load":
+        case "schedule":
+            if args.Length = 3 && RegExMatch(args[3], "^\d{14}$")
+                ScheduleAt(args[3])
+        case "load", "phone-load":
+            PhoneScore := cmd = "phone-load"
             if args.Length != 6 || State != "idle"
                 return
             Duration := Number(args[3])
@@ -318,7 +342,7 @@ InTarget() {
 }
 
 Pump() {
-    global LastRead, Pos, Target, Origin, NextIndex, State, Events, BufferText
+    global LastRead, Pos, Target, Origin, NextIndex, State, Events, BufferText, Deadline, ScheduledTime
     Critical
     try {
         now := ClockMs()
@@ -326,6 +350,29 @@ Pump() {
             LastRead := now
             ReadCommands()
             now := ClockMs()
+        }
+        if State = "scheduled" {
+            localNow := A_Now
+            if localNow < ScheduledTime {
+                if !TimerActive && DateDiff(ScheduledTime, localNow, "Seconds") <= 2
+                    TimerMode(true)
+                if !Dry && now - LastReport >= 1000 {
+                    ToolTip("定时开演 " FormatTime(ScheduledTime, "HH:mm:ss") " · 剩余 " DateDiff(ScheduledTime, localNow, "Seconds") " 秒")
+                    Report()
+                }
+                return
+            }
+            ; Do not replay a missed appointment after sleep, or wait for a different foreground window.
+            Target := Foreground()
+            if localNow != ScheduledTime || !Target
+                || (!Dry && (GetKeyState("Ctrl", "P") || GetKeyState("Alt", "P") || GetKeyState("Shift", "P"))) {
+                ResetPlay("target")
+                return
+            }
+            ScheduledTime := ""
+            Deadline := now
+            State := "countdown"
+            TimerMode(true)
         }
         if State = "countdown" {
             left := Deadline - now

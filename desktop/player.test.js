@@ -13,6 +13,15 @@ const score = (source, extra = {}) => ({
 function plan(p, first, last, speed, mode = "hold") {
   return C.makeEvents(p, C.compile(p), ["v"], mode, { first, last, speed });
 }
+test("desktop playback hotkeys avoid all 21 piano keys", () => {
+  const source = fs.readFileSync(path.join(__dirname, "player.ahk"), "utf8");
+  const keys = Array.from(source.matchAll(/^(\^[^\s:]+)::/gm), m => m[1]);
+  assert.deepEqual(keys, ["^!SC01B", "^Enter", "^NumpadEnter", "^p", "^SC029", "^SC01B"]);
+  const piano = new Set(C.DEFAULT_KEYS.join(""));
+  for (const combo of keys) {
+    assert.ok(!piano.has(combo.replace(/^[\^!]+/, "").toUpperCase()), combo);
+  }
+});
 test("range uses the tempo map, partial bars and leading rests, retriggers ties and releases at end", () => {
   const p = score("1=== | ~1= | ~1 0 2= | ~2===", {
     lengths: [{ scope: "single", bar: 2, beats: "2" }], tempos: [{ bar: 2, bpm: 60 }]
@@ -113,10 +122,59 @@ test("native AHK dry run: countdown, loop, losing focus, resume, hot swap and st
   player.setPhone("");
   await until(()=>player.state==="idle" && !player.bound);
 });
+test("native schedule cancels, skips delay at target and disarms on change or bad focus", {skip:!hasAHK}, async t => {
+  const player = new Player();
+  t.after(() => player.close());
+  player.start(true);
+  async function wait(state) {
+    for (let i=0; i<240 && player.state!==state; i++) await sleep(20);
+    assert.equal(player.state,state,player.message);
+  }
+  const cmd = action => player.command({client,action,revision:player.revision});
+  function arm(seconds) {
+    const d = new Date(Date.now()+seconds*1000);
+    const stamp = [d.getFullYear(),d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,"0")).join("");
+    player.command({client,action:"schedule",revision:player.revision,at:Math.floor(d.getTime()/1000)*1000});
+    return stamp;
+  }
+  await wait("idle");
+  const request = {...prepare(score("1===")), delay:30};
+  player.command(request);
+  await wait("ready");
+  assert.throws(() => cmd("schedule"), /本地时间/);
+  const future = arm(60);
+  await wait("scheduled");
+  assert.equal(cmd("status").scheduled, future);
+  cmd("stop");
+  await wait("ready");
+  arm(60); await wait("scheduled");
+  player.command(request);
+  await wait("ready");
+  assert.equal(cmd("status").scheduled, undefined);
+  assert.throws(() => arm(-3), /本地时间/);
+  assert.equal(player.state,"ready");
+  player.socket.write("blur "+player.revision+"\n");
+  arm(2); await wait("scheduled"); await wait("target");
+  assert.equal(player.held,0);
+  player.socket.write("focus "+player.revision+"\n");
+  arm(2); await wait("scheduled"); await wait("playing");
+  // The first playing report precedes the note dispatch. Held keys arrive in the next report.
+  for (let i=0; i<50 && !player.held; i++) await sleep(15);
+  assert.equal(player.held,1);
+  assert.throws(()=>arm(60));
+  cmd("stop"); await wait("ready");
+  player.setPhone(client);
+  player.command(request); await wait("ready");
+  assert.throws(()=>arm(60));
+  await sleep(120);
+  assert.equal(player.state,"ready");
+});
 test("stage selects bars, keeps the draft and range, reuses preview, returns to editor", async t => {
   const read = name => fs.readFileSync(path.join(__dirname,"..",name),"utf8");
   const dom = new JSDOM(read("index.html"), {url:"http://127.0.0.1:18761/#token=test",runScripts:"outside-only",pretendToBeVisual:true});
   const w=dom.window, d=w.document, $=id=>d.getElementById(id);
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event("close")); };
   t.after(()=>w.close());
   const commands=[];
   let revision=0;
@@ -142,6 +200,24 @@ test("stage selects bars, keeps the draft and range, reuses preview, returns to 
   const loaded=commands.filter(c=>c.action==="load").at(-1);
   assert.equal(loaded.first,2);assert.equal(loaded.last,2);
   assert.ok(loaded.project.voices[0].source.endsWith("4==="));
+  await sleep(400);
+  $("stageSchedule").click();
+  assert.equal($("scheduleDialog").open, true);
+  assert.equal($("scheduleNodes").children.length, 24);
+  assert.ok(Math.abs(Date.parse($("scheduleAt").value)-Date.now()) < 2000);
+  $("scheduleArm").click();
+  assert.match($("scheduleHelp").textContent, /晚于/);
+  $("scheduleOffsets").firstElementChild.click();
+  assert.ok(Math.abs(Date.parse($("scheduleAt").value)-Date.now()-30000)<2000);
+  $("scheduleNodes").children[6].click();
+  const when = Date.parse($("scheduleAt").value);
+  assert.equal(when%5000,0);
+  $("scheduleArm").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(commands.at(-1).action,"schedule");
+  assert.equal(commands.at(-1).at,when);
+  assert.equal($("scheduleDialog").open, false);
+  assert.equal(commands.at(-1).revision,revision);
   $("editTab").click();
   await sleep(20);
   assert.equal(commands.at(-1).action,"leave");

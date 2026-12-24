@@ -273,7 +273,7 @@ test("AHK output includes cleanup, clock scheduling, pause and absolute event ti
   for (const text of ["#Requires AutoHotkey v2.0", "QueryPerformanceCounter", "OnExit ReleaseOnExit", 'ScheduledTime := "20261029203000"', '[2000, "up", "adg"]', "^SC029::StopPlayback()"]) assert.ok(output.includes(text), text);
   assert.ok(output.includes("if !A_IsAdmin"));
   assert.ok(output.includes("Run '*RunAs"));
-  for (const text of ["^t::OpenSchedulePanel()", "SchedulePicker.Value := A_Now", "SetScheduleOffset.Bind(30)", "SetScheduleOffset.Bind(60)", "SetScheduleOffset.Bind(300)", "DateAdd(A_Now, seconds", "if target <= A_Now", "SchedulePanel.Hide()", "RefreshScheduleStatus()"])
+  for (const text of ["^SC027::OpenSchedulePanel()", "SchedulePicker.Value := A_Now", "SetScheduleOffset.Bind(30)", "SetScheduleOffset.Bind(60)", "SetScheduleOffset.Bind(300)", "DateAdd(A_Now, seconds", "if target <= A_Now", "SchedulePanel.Hide()", "RefreshScheduleStatus()"])
     assert.ok(output.includes(text), text);
   for (const text of ["BuildScheduleNodeTimes(now)", "5 - Mod(seconds, 5)", "Loop 24", "SelectScheduleNode.Bind(A_Index)", "SchedulePicker.Value := target", "SetTimer RefreshScheduleNodes, 1000", "SetTimer RefreshScheduleNodes, 0"])
     assert.ok(output.includes(text), text);
@@ -284,14 +284,16 @@ test("AHK output includes cleanup, clock scheduling, pause and absolute event ti
   assert.throws(() => C.ahk(p, build(p), { startDelay: -1 }));
   assert.throws(() => C.ahk(p, build(p), { schedule: 'bad"' }));
 });
-test("tap and hold exports use Ctrl+backtick to stop and Ctrl+T to schedule with matching guidance", () => {
+test("tap and hold exports use the same non-piano controls as desktop and a separate schedule key", () => {
   const p = project(["1==="]);
   for (const mode of ["tap", "hold"]) {
     const output = C.ahk(p, build(p, mode));
     assert.match(output, /^\^SC029::StopPlayback\(\)$/m);
-    assert.match(output, /^\^t::OpenSchedulePanel\(\)$/m);
+    assert.match(output, /^\^Enter::StartPlayback\(\)$/m);
+    assert.match(output, /^\^SC027::OpenSchedulePanel\(\)$/m);
+    assert.deepEqual(Array.from(output.matchAll(/^(.+?)::/gm), m => m[1]), ["^Enter", "^NumpadEnter", "^p", "^SC027", "^SC029"]);
     assert.match(output, /^\^p::TogglePause\(\)$/m);
-    assert.ok(output.includes("Ctrl+` 停止并释放琴键；Ctrl+T 打开定时面板"));
+    assert.ok(output.includes("Ctrl+` 停止并释放琴键；Ctrl+; 打开定时面板"));
     assert.ok(output.includes("Ctrl+` 可取消。"));
     assert.ok(!output.includes("^#Esc::"));
     assert.ok(!output.includes("^#t::"));

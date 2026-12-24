@@ -9,8 +9,12 @@
   <link rel="stylesheet" href="explorer.css">
   <link rel="stylesheet" href="player.css">
   <link rel="stylesheet" href="pair.css">
+  <link rel="stylesheet" href="catalog.css">
+  <script defer src="catalog.js"></script>
   <script defer src="pair.js"></script>
   <script defer src="core.js"></script>
+  <script defer src="mini.js"></script>
+  <script defer src="playlist.js"></script>
   <script defer src="player.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -19,7 +23,7 @@
     <button id="toggleSidebar" class="sidebar-toggle" aria-label="收起曲库侧边栏" aria-expanded="true" aria-controls="libraryHome" hidden>☰</button>
     <a class="brand" href="./index.html"><span class="brand-icon">♮</span><span>简谱工坊<small>SCORE STUDIO</small></span></a>
     <span class="local"><i></i> 本地离线 · 无需上传</span>
-    <nav id="viewTabs" hidden aria-label="工作模式"><button id="editTab" aria-pressed="true">编辑</button><button id="playTab" aria-pressed="false">▶ 演奏</button></nav>
+    <nav id="viewTabs" hidden aria-label="工作模式"><button id="catalogTab" hidden>曲库</button><button id="editTab" aria-pressed="true">编辑</button><button id="playTab" aria-pressed="false">▶ 演奏</button></nav>
     <button id="phoneButton" aria-label="手机遥控" hidden><svg viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="1.5" width="12" height="19" rx="2.5"/><path d="M8 17.5h4"/></svg><span>手机遥控</span></button>
     <div class="header-actions">
       <span id="saveStatus" role="status">草稿自动保存</span>
@@ -34,13 +38,114 @@
   <aside id="libraryHome" class="score-explorer" hidden aria-label="曲库侧边栏">
     <div class="explorer-heading"><div><span class="eyebrow">EXPLORER</span><h2>曲库</h2></div><div class="explorer-heading-actions"><button id="homeNew" title="新建曲谱" aria-label="从曲库新建曲谱">＋</button><button id="refreshLibrary" title="刷新本地列表" aria-label="刷新曲库">↻</button></div></div>
     <label class="explorer-search"><span>⌕</span><input id="librarySearch" placeholder="搜索曲名或声部…" aria-label="搜索曲库"></label>
-    <div class="explorer-filter"><button id="filterAll" class="active">曲谱 <b id="navScoreCount">0</b></button><button id="filterArtifacts">有脚本 <b id="navArtifactCount">0</b></button><select id="librarySort" aria-label="曲库排序"><option value="name">按曲名</option><option value="recent">最近修改</option></select></div>
+    <select id="sidebarCategory" hidden aria-label="按分类筛选曲谱"></select>
+    <div class="explorer-filter"><span>排序</span><select id="librarySort" aria-label="曲库排序"><option value="name">按曲名</option><option value="recent">最近修改</option></select></div>
     <div class="explorer-section-label"><span id="collectionHeading">全部曲谱</span><span id="collectionCount"></span></div>
     <p id="homeStatus" class="home-status" role="status"></p>
     <div id="libraryEmpty" class="explorer-empty" hidden>没有匹配的曲谱。可以新建，或打开已有项目后保存到曲库。</div>
-    <div id="libraryGrid" class="score-tree" role="tree" aria-label="曲谱与演奏脚本"></div>
-    <div class="explorer-footer"><div class="explorer-sync"><button id="updateLibrary" hidden>↓ 更新曲库</button><button id="uploadLibrary" hidden>↑ 上传曲谱</button></div><button id="homeLogin">GitHub 账号与同步</button><button id="openArtifactTrash">本地回收区</button><p>展开曲谱查看演奏脚本<br>点击曲名，在右侧继续编辑</p></div>
+    <div id="libraryGrid" class="score-tree" role="list" aria-label="曲谱列表"></div>
+    <div class="explorer-footer"><div class="explorer-sync"><button id="updateLibrary" hidden>↓ 更新曲库</button><button id="uploadLibrary" hidden>↑ 上传曲谱</button></div><button id="homeLogin">GitHub 账号与同步</button><p>点击曲名，在右侧继续编辑</p></div>
   </aside>
+  <div id="explorerResize" class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="编辑区曲库宽度" aria-controls="libraryHome" title="左右拖动调整宽度，双击恢复默认"></div>
+  <dialog id="miniDialog" aria-labelledby="miniHeading">
+    <form method="dialog" class="dialog-head"><div><span class="eyebrow">SCORE STUDIO</span><h2 id="miniHeading">演奏小窗</h2></div><button aria-label="关闭小窗设置">✕</button></form>
+    <div class="dialog-body">
+      <label>显示内容<select id="miniMode"><option value="progress">仅进度</option><option value="score">进度和一行简谱</option><option value="off">关闭小窗</option></select></label>
+      <div id="miniOptions">
+        <label id="miniVoiceRow">简谱声部<select id="miniVoice"></select></label>
+        <label>大小<select id="miniSize"><option value="360">小 · 360 px</option><option value="500">中 · 500 px</option><option value="680">大 · 680 px</option></select></label>
+        <label>位置<select id="miniPosition"><option value="1">顶部居中</option><option value="0">左上</option><option value="2">右上</option><option value="4">底部居中</option><option value="3">左下</option><option value="5">右下</option></select></label>
+        <label><input type="checkbox" id="miniShrink">点击开始或继续时，自动最小化主窗口</label>
+        <div class="mini-sample"><canvas id="miniPreview" aria-label="演奏小窗预览"></canvas></div>
+        <p class="muted">小窗置顶，鼠标可穿透。请在倒计时结束前切回游戏，按 Ctrl+]（右方括号）可返回工坊。</p>
+      </div>
+    </div>
+    <div class="dialog-foot"><button id="miniSave" class="primary">完成</button></div>
+  </dialog>
+  <dialog id="scheduleDialog" aria-labelledby="scheduleHeading">
+    <form method="dialog" class="dialog-head"><div><span class="eyebrow">SCORE STUDIO</span><h2 id="scheduleHeading">定时开演</h2></div><button aria-label="关闭定时面板">✕</button></form>
+    <div class="dialog-body">
+      <div id="scheduleSong"></div>
+      <label for="scheduleAt">本机开演时间</label>
+      <input type="datetime-local" id="scheduleAt" step="1" required>
+      <div id="scheduleOffsets"><button data-seconds="30">＋30 秒</button><button data-seconds="60">＋1 分钟</button><button data-seconds="300">＋5 分钟</button></div>
+      <div class="node-heading">未来两分钟 · 每 5 秒一个节点<button id="scheduleRefresh">刷新时间</button></div>
+      <div id="scheduleNodes"></div>
+      <p id="scheduleHelp" role="status"></p>
+    </div>
+    <div class="dialog-foot"><button id="scheduleCancel" hidden>取消定时</button><button class="primary" id="scheduleArm">准备</button></div>
+  </dialog>
+  <dialog id="catalog" aria-label="曲库">
+    <aside class="cat-rail" id="catRail">
+      <div class="cat-brand"><img src="assets/icon.png" alt="" width="42" height="42"><div>简谱工坊<small>SCORE STUDIO</small></div></div>
+      <div id="catSystem"></div>
+      <div class="cat-sub"><strong>我的分类</strong><button id="catCreate" title="新建分类">＋ 新建分类</button></div>
+      <div id="catFolders"></div>
+      <div class="cat-sync">
+        <button id="catUpdate">更新曲库</button><button id="catUpload">上传曲谱</button>
+        <button id="catAccount">GitHub 账号与同步</button>
+      </div>
+    </aside>
+    <div id="catalogResize" class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="曲库分类栏宽度" aria-controls="catRail" title="左右拖动调整宽度，双击恢复默认"></div>
+    <div class="cat-main">
+      <div class="cat-top">
+        <button id="catBack">返回工作区</button>
+        <label class="cat-search"><input type="search" id="catQuery" placeholder="搜索曲名、分类或声部" aria-label="搜索曲名、分类或声部" autofocus><kbd>Ctrl F</kbd></label>
+        <button id="catRefresh" title="刷新本地列表" aria-label="刷新本地列表"></button>
+        <button id="catPlaylist" title="勾选多首曲谱后可直接生成新歌单">播放列表</button>
+        <button class="primary" id="catNew">＋ 新建曲谱</button>
+      </div>
+      <div class="cat-heading">
+        <h1 id="catHeading">全部曲谱</h1><span id="catCount"></span>
+        <button id="catChild" hidden>＋ 子分类</button><button id="catRename" hidden>编辑分类</button><button id="catDelete" hidden>删除分类</button>
+        <select id="catSort" aria-label="排序方式"><option value="title">按曲名</option><option value="recent">最近修改</option><option value="length">小节数最多</option></select>
+      </div>
+      <div id="catBranches" hidden>
+        <div id="catChildren"></div>
+        <label class="cat-only"><input id="catRecursive" type="checkbox">包含子分类曲谱</label>
+      </div>
+      <div class="cat-batch" hidden id="catBatch"><b id="catSelected"></b><button id="catMove">移动到…</button><button id="catClear">取消选择</button></div>
+      <div class="cat-scroll">
+        <table>
+          <thead><tr><th><input type="checkbox" id="catAll" aria-label="全选当前列表"></th><th>曲名</th><th>分类</th><th>声部</th><th>速度</th><th>小节</th><th>操作</th></tr></thead>
+          <tbody id="catRows"></tbody>
+        </table>
+        <div id="catEmpty" hidden></div>
+      </div>
+      <footer><span id="catFeedback" role="status"></span><span id="catTotal"></span></footer>
+    </div>
+  </dialog>
+  <dialog id="catAction" aria-labelledby="catActionTitle">
+    <form id="catForm">
+      <h2 id="catActionTitle"></h2>
+      <p id="catHelp"></p>
+      <select id="catDest" aria-label="目标分类"></select>
+      <label id="catParentLabel" hidden>上级分类<select id="catParent"></select></label>
+      <input id="catInput" maxlength="48" placeholder="输入分类名" aria-label="分类名" autocomplete="off">
+      <p id="catError" role="alert"></p>
+      <div><button type="button" id="catCancel">取消</button><button class="primary" id="catApply">确定</button></div>
+    </form>
+  </dialog>
+  <dialog id="playlistDialog" aria-labelledby="playlistHeading">
+    <div class="dialog-head"><div><span class="eyebrow">PLAYLIST</span><h2 id="playlistHeading">播放列表</h2></div>
+      <button id="playlistClose" aria-label="关闭播放列表">✕</button></div>
+    <fieldset id="playlistFields">
+      <div class="playlist-tools">
+        <select id="playlistPick" aria-label="选择本机歌单"></select>
+        <input id="playlistName" maxlength="60" placeholder="歌单名称" aria-label="歌单名称">
+        <button id="playlistDelete">删除歌单</button>
+      </div>
+      <div class="playlist-panes">
+        <section><div class="playlist-tools"><input type="search" id="playlistSearch" placeholder="搜索曲名或分类" aria-label="搜索曲库"><button id="playlistBatch">全部加入</button></div>
+          <div id="playlistSongs" class="playlist-rows" aria-label="曲库曲目"></div></section>
+        <section><div class="playlist-tools"><strong id="playlistCount"></strong>
+          <label>曲间停顿 <input id="playlistGap" type="number" min="0" max="60" step="0.1" value="2"> 秒</label></div>
+          <div id="playlistOrder" class="playlist-rows" aria-label="连弹顺序"></div></section>
+      </div>
+      <div class="dialog-foot"><div><div id="playlistStatus" role="status"></div><div class="muted">本机保存 · 使用曲库已保存的版本 · 全声部点按，保留小节模式设置</div></div>
+        <button id="playlistSave">保存歌单</button><button class="primary" id="playlistLoad">保存并载入</button></div>
+    </fieldset>
+  </dialog>
   <main id="editorMain">
     <section id="stageHead" hidden>
       <div class="stage-line">
@@ -48,7 +153,11 @@
         <div id="stageVoices" aria-label="演奏声部"></div>
         <select id="stageMode" aria-label="默认演奏模式"><option value="tap">点按模式</option><option value="hold">按住模式</option></select>
         <button id="stageRules" title="修改小节模式、松键间隔等">演奏设置</button>
+        <button id="playlistOpen">播放列表</button>
+        <button id="playlistExit" hidden>退出连弹</button>
+        <button id="miniSettings" hidden>演奏小窗</button>
       </div>
+      <div id="playlistNow" hidden></div>
       <div id="stageMarkers" aria-label="段落导航"></div>
     </section>
     <section class="project-bar">
@@ -102,17 +211,18 @@
       <div class="stage-controls">
         <button id="playAll" title="重置为全曲">全曲</button>
         <label>第 <input id="playFrom" type="number" min="1" aria-label="起始小节"> 至 <input id="playTo" type="number" min="1" aria-label="结束小节"> 小节</label>
-        <label><input type="checkbox" id="playLoop"> 循环</label>
+        <label><input type="checkbox" id="playLoop"> <span id="loopText">循环</span></label>
         <label>速度 <select id="playSpeed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option selected value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
         <label>延迟 <input id="playDelay" aria-label="开演延迟秒数" type="number" min="0" max="60" step="0.1" value="3"> 秒</label>
         <div class="stage-buttons">
           <button id="stageStart" class="primary" disabled>▶ 开始演奏</button>
+          <button id="stageSchedule" title="按电脑本地时间开始，忽略延迟秒数" disabled>定时开演</button>
           <button id="stagePause" disabled>Ⅱ 暂停</button>
           <button id="stageStop" disabled>■ 停止</button>
         </div>
       </div>
       <div class="stage-help"><span id="engineState" role="status"></span><span id="playingBar"></span><button id="engineRetry" hidden>重连</button>
-        <span class="key-guide"><kbd>Ctrl Enter</kbd> 开始　<kbd>Ctrl P</kbd> 暂停 / 继续　<kbd>Ctrl &#96;</kbd> 停止　<kbd>Ctrl G</kbd> 返回工坊</span>
+        <span class="key-guide"><kbd>Ctrl Enter</kbd> 开始　<kbd>Ctrl P</kbd> 暂停 / 继续　<kbd>Ctrl &#96;</kbd> 停止　<kbd>Ctrl ]</kbd> 返回工坊</span>
       </div>
     </section>
     <footer><span>一份曲谱，多种演奏方式。</span><span id="stats">等待音符…</span></footer>
@@ -186,12 +296,12 @@
       <div id="exportOnly"><h3>导出声部</h3><div class="export-choice"><label><input type="radio" name="scope" value="all" checked>全部合并</label><label><input type="radio" name="scope" value="selected">勾选声部</label></div>
       <div id="exportVoices"></div>
       <h3>启动方式</h3>
-      <p class="muted">脚本运行后可按 Ctrl+T 呼出定时面板，每次预填当前时间，支持当前时间＋30秒 / ＋1分钟 / ＋5分钟，以及未来两分钟每隔 5 秒的绝对时间节点。无需因更改开演时间重新导出；Ctrl+`（反引号键）取消定时。</p>
+      <p class="muted">脚本运行后可按 Ctrl+;（分号键）呼出定时面板，每次预填当前时间，支持当前时间＋30秒 / ＋1分钟 / ＋5分钟，以及未来两分钟每隔 5 秒的绝对时间节点。无需因更改开演时间重新导出；Ctrl+`（反引号键）取消定时。</p>
       <label class="setting-row">手动开演延迟<input id="startDelay" type="number" min="0" max="60" step="0.5" value="3">秒（0～60）</label>
       <p class="muted">按下 Ctrl+Enter 后显示倒计时，默认等待 3 秒；曲谱中的休止照常保留。定时开始不叠加此延迟。</p>
       <p class="muted">Ctrl+Enter 手动开始始终可用；可额外设置电脑本地时间，到点从曲首播放。不会自动校准不同机器的时钟。</p>
       <label class="schedule-row"><input type="checkbox" id="scheduled">同时启用定时开始<input id="startTime" type="datetime-local" step="1" disabled></label>
-      <div class="hotkey-note"><kbd>Ctrl Enter</kbd> 开始 <kbd>Ctrl P</kbd> 暂停 / 继续 <kbd>Ctrl `</kbd> 停止并释放琴键 <kbd>Ctrl T</kbd> 定时面板</div>
+      <div class="hotkey-note"><kbd>Ctrl Enter</kbd> 开始 <kbd>Ctrl P</kbd> 暂停 / 继续 <kbd>Ctrl `</kbd> 停止并释放琴键 <kbd>Ctrl ;</kbd> 定时面板</div>
       </div>
       <div id="exportStatus" class="diagnostics"></div>
     </div>
@@ -207,10 +317,9 @@
   <dialog id="uploadDialog">
     <form method="dialog" class="dialog-head"><h2>确认公开上传</h2><button aria-label="关闭上传预览">✕</button></form>
     <div class="dialog-body"><p class="muted">以下本地曲谱将提交到 Inella12138/score-studio 公开仓库，任何人都能查看。未保存到曲库的编辑内容不会上传。</p><p class="git-install-help">首次上传需安装 Git。<a href="https://git-scm.com/install/windows" target="_blank" rel="noopener noreferrer">前往 Git for Windows 官方下载页 ↗</a><br><small>安装后重启应用，在“GitHub 账号与同步”中完成登录。</small></p><div id="uploadFiles"></div><p id="uploadStatus" role="status"></p></div>
-    <div class="dialog-foot"><button id="confirmUpload" class="primary">确认上传这些曲谱</button></div>
+    <div class="dialog-foot"><label class="cat-only"><input type="checkbox" id="onlyCategories">仅上传分类</label><button id="confirmUpload" class="primary">确认上传这些曲谱</button></div>
   </dialog>
   <dialog id="artifactDialog"><form method="dialog" class="dialog-head"><div><span class="eyebrow">PERFORMANCE FILE</span><h2 id="artifactTitle">演奏脚本</h2></div><button aria-label="关闭脚本预览">✕</button></form><div class="dialog-body"><p id="artifactMeta" class="muted"></p><label class="artifact-path-label" for="artifactPath">保存位置</label><input id="artifactPath" class="artifact-path" readonly><p id="artifactActionStatus" class="muted" role="status"></p><pre id="artifactCode" class="artifact-code"></pre></div><div class="dialog-foot"><button id="copyArtifactPath">复制完整路径</button><button id="downloadArtifact" class="primary">定位文件</button></div></dialog>
-  <dialog id="trashDialog"><form method="dialog" class="dialog-head"><div><span class="eyebrow">LOCAL RECYCLE BIN</span><h2>本地回收区</h2></div><button aria-label="关闭本地回收区">✕</button></form><div class="dialog-body"><p class="muted">已删除的演奏脚本及其恢复清单保存在此处。清空将永久删除，无法撤销；正在使用的曲谱和脚本不会受影响。</p><p id="trashSummary"></p><p id="trashStatus" role="status"></p></div><div class="dialog-foot"><button id="emptyArtifactTrash">清空回收区</button></div></dialog>
   <div id="toast" role="status"></div>
 </body>
 </html>

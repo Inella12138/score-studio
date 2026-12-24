@@ -617,7 +617,7 @@ if !A_IsAdmin {
     ExitApp
 }
 ; 简谱工坊生成。BPM 以四分音符为一拍；计时单位为毫秒。
-; Ctrl+Enter 开始；Ctrl+P 暂停/继续；Ctrl+\` 停止并释放琴键；Ctrl+T 打开定时面板。
+; Ctrl+Enter 开始；Ctrl+P 暂停/继续；Ctrl+\` 停止并释放琴键；Ctrl+; 打开定时面板。
 ; 请先让钢琴窗口获得焦点。系统定时不提供跨机器自动校时。
 SendMode "Input"
 Persistent
@@ -647,7 +647,7 @@ if ScheduledTime != ""
 #HotIf Running
 ^p::TogglePause()
 #HotIf
-^t::OpenSchedulePanel()
+^SC027::OpenSchedulePanel()
 ; SC029 是 Esc 下方的反引号键。
 ^SC029::StopPlayback()
 
@@ -880,7 +880,29 @@ ReleaseOnExit(*) {
 }
 `;
   }
-  const api = { DEFAULT_KEYS, stripComments, parseBar, splitBars, validateProject, compile, makeEvents, ahk, fraction, pretty, beamDepth, beamGroups, autoBars, barSettings };
+  // One engine timeline keeps the same focus target across tracks, including rests.
+  function makePlaylist({ playlist, interval, speed, loop }) {
+    if (!Array.isArray(playlist) || !playlist.length || playlist.length > 100 ||
+        !Number.isFinite(interval) || interval < 0 || interval > 60) fail("请选择 1～100 首曲谱，曲间停顿为 0～60 秒");
+    const tracks = [], events = [], warnings = [];
+    let duration = 0;
+    for (const p of playlist) {
+      const number = tracks.length + 1;
+      try {
+        validateProject(p);
+        const plan = makeEvents(p, compile(p), p.voices.map(v => v.id), "tap", { speed });
+        if (plan.errors.length) fail(plan.errors[0].message);
+        if (!plan.events.length) fail("没有可演奏的音符");
+        tracks.push({ start: duration, duration: plan.duration });
+        for (const e of plan.events) events.push({ ...e, t: duration + e.t });
+        for (const w of plan.warnings) warnings.push({ message: "第 " + number + " 首 · " + w.message });
+        duration += plan.duration;
+        if (loop || number < playlist.length) duration += interval * 1000;
+      } catch (e) { fail("第 " + number + " 首《" + (p?.title || "未命名") + "》" + e.message); }
+    }
+    return { tracks, duration, events, warnings, errors: [] };
+  }
+  const api = { DEFAULT_KEYS, stripComments, parseBar, splitBars, validateProject, compile, makeEvents, makePlaylist, ahk, fraction, pretty, beamDepth, beamGroups, autoBars, barSettings };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ScoreCore = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -4,6 +4,25 @@ const fs = require("node:fs"), path = require("node:path");
 const { JSDOM } = require("../.test-runtime/node_modules/jsdom");
 const { createServer } = require("./server");
 
+test("disconnecting a desktop window disarms its own scheduled performance", async t => {
+  const { server, token, notifyShutdown, player } = createServer();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { notifyShutdown(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const url = `http://127.0.0.1:${server.address().port}/api/lifecycle?client=`;
+  const headers = { "X-Score-Token": token };
+  const sent = [];
+  player.socket = { write(line) { sent.push(line); }, destroy() {} };
+  player.state = "scheduled";
+  player.owner = "test-window";
+  for (const id of ["other-window","test-window"]) {
+    const response = await fetch(url + id, { headers });
+    await response.body.cancel();
+    for (let i=0; i<40 && player.owner; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(player.owner, id === "test-window" ? "" : "test-window");
+  }
+  assert.deepEqual(sent, ["clear 1\n"]);
+});
+
 test("shutdown notifies every authenticated editor, including late connections", async t => {
   const { server, token, notifyShutdown } = createServer();
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));

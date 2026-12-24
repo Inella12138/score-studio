@@ -16,10 +16,10 @@
     { id: "bass", name: "低声部", source: "0===" }
   ] });
   let project = demo(), compiled, timer, toastTimer;
-  let stage;
+  let stage, catalog;
+  let startInCatalog = false;
   let libraryFile = null, librarySha = null, uploadPreview = null;
-  let homeFiles = [], homeFilter = "all", selectedSong = null, artifactPreview = null;
-  const expandedSongs = new Set();
+  let homeFiles = [], artifactPreview = null;
   let lastSavedProject = null, songOpenSequence = 0, libraryReadSequence = 0, sidebarCollapsed = false;
   const voiceGutters = new WeakMap();
   let voiceEditorCleanup = [];
@@ -30,6 +30,7 @@
     document.querySelector(".brand").onclick = event => { event.preventDefault(); setSidebarCollapsed(false); };
     try {
       const parameters = new URLSearchParams(location.hash.slice(1));
+      startInCatalog = parameters.get("library") === "1";
       managedWindow = parameters.get("managed") === "1" || sessionStorage.getItem("score-desktop-managed") === "1";
       if (managedWindow) sessionStorage.setItem("score-desktop-managed", "1");
       desktopToken = parameters.get("token") || sessionStorage.getItem("score-desktop-token") || "";
@@ -45,7 +46,7 @@
         headers: { "X-Score-Token": desktopToken, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body)
       });
-    } catch { throw new Error("无法连接本地曲库服务。请重新运行 ScoreStudio.exe，并在新打开的应用窗口重试；当前草稿仍保存在浏览器中。"); }
+    } catch { throw new Error("无法连接本地曲库服务。请重新运行 ScoreStudio.exe，并在新打开的应用窗口重试。当前草稿仍在本机。"); }
     let result;
     try { result = await response.json(); }
     catch { throw new Error("本地服务没有返回有效响应，请重新打开 ScoreStudio.exe 后重试。"); }
@@ -297,6 +298,7 @@
     return slot;
   }
   function renderScore() {
+    const { project, compiled } = displayedScore();
     const score = $("score");
     score.replaceChildren(el("h2", "score-title", project.title || "未命名曲谱"), el("div", "score-subtitle", `1 = 当前乐器调式　${project.meter}　♩ = ${project.bpm}`));
     if (!compiled.bars.length) { stage?.scoreRendered(); return; }
@@ -357,7 +359,11 @@
     stage?.scoreRendered();
     requestAnimationFrame(() => { drawTies(); drawBeams(); });
   }
+  function displayedScore() {
+    return stage?.playlistView?.() || { project, compiled };
+  }
   function drawBeams() {
+    const { compiled } = displayedScore();
     const ns = "http://www.w3.org/2000/svg", scale = Number($("zoom").value) / 100;
     $("score").querySelectorAll(".staff-bar").forEach(staff => {
       staff.querySelector(".beam-layer")?.remove();
@@ -397,6 +403,7 @@
     });
   }
   function drawTies() {
+    const { compiled } = displayedScore();
     const score = $("score"); score.querySelector(".tie-layer")?.remove();
     const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
     svg.classList.add("tie-layer"); svg.setAttribute("width", String(score.scrollWidth)); svg.setAttribute("height", String(score.scrollHeight));
@@ -608,7 +615,7 @@
     const result = await libraryApi("save", { name: libraryFile || `${filename()}.score.json`, project, expectedSha: librarySha });
     if (project !== savedProject) throw new Error("已保存刚才的项目；当前项目已切换，请重新操作。");
     libraryFile = result.name; librarySha = result.sha;
-    lastSavedProject = savedJson; selectedSong = result.name; expandedSongs.add(result.name);
+    lastSavedProject = savedJson;
     showLibrary().catch(e => { $("homeStatus").textContent = e.message; });
     return result;
   }
@@ -627,12 +634,12 @@
       if (file.size > 4 * 1024 * 1024) throw new Error("项目文件不能超过 4MB");
       const next = C.validateProject(JSON.parse(await file.text()));
       if (!confirm("打开项目将替换当前草稿。建议先保存当前项目，是否继续？")) return;
-      project = next; libraryFile = librarySha = lastSavedProject = null; selectedSong = null; mount(); editorView(); renderCollection(); toast("项目已打开");
+      project = next; libraryFile = librarySha = lastSavedProject = null; mount(); editorView(); renderCollection(); toast("项目已打开");
     } catch (e) { toast(`无法打开：${e.message}`); }
     finally { $("fileInput").value = ""; }
   };
-  $("newProject").onclick = () => { if (confirm("新建将替换当前草稿，是否继续？")) { songOpenSequence++; project = blank(); libraryFile = librarySha = lastSavedProject = null; selectedSong = null; mount(); editorView(); renderCollection(); } };
-  $("loadDemo").onclick = () => { if (confirm("载入示例将替换当前草稿，是否继续？")) { songOpenSequence++; project = demo(); libraryFile = librarySha = lastSavedProject = null; selectedSong = null; mount(); editorView(); renderCollection(); } };
+  $("newProject").onclick = () => { if (confirm("新建将替换当前草稿，是否继续？")) { songOpenSequence++; project = blank(); libraryFile = librarySha = lastSavedProject = null; mount(); editorView(); renderCollection(); } };
+  $("loadDemo").onclick = () => { if (confirm("载入示例将替换当前草稿，是否继续？")) { songOpenSequence++; project = demo(); libraryFile = librarySha = lastSavedProject = null; mount(); editorView(); renderCollection(); } };
   $("openExport").onclick = () => {
     flush(); $("exportVoices").replaceChildren();
     renderModeRows();
@@ -671,10 +678,10 @@
         const saved = await saveToLibrary();
         if (project !== snapshot) throw new Error("当前项目已切换，请重新导出");
         const exported = await libraryApi("artifacts/export", { name: saved.name, expectedSha: saved.sha, project: snapshot, selected, mode, options });
-        toast("导出成功，可在此曲目的“演奏脚本”中找到");
+        toast("演奏脚本已保存，点击「定位文件」查看");
         $("exportDialog").close();
         showArtifactPreview(exported);
-        expandedSongs.add(saved.name);
+
         try { await showLibrary(); }
         catch (e) { $("artifactActionStatus").textContent = `脚本已保存；刷新曲库失败：${e.message}`; }
       } catch (e) { $("exportStatus").textContent = e.message; }
@@ -686,10 +693,64 @@
   };
   $("zoom").oninput = () => { $("score").style.setProperty("--scale", Number($("zoom").value) / 100); renderScore(); };
   let resizeTimer;
-  window.addEventListener("resize", () => {
+  function scheduleLayout() {
     document.querySelectorAll(".voice-card textarea").forEach(input => voiceGutters.get(input)?.refresh());
     clearTimeout(resizeTimer); resizeTimer = setTimeout(renderScore, 160);
-  });
+  }
+  window.addEventListener("resize", scheduleLayout);
+  function setupSidebarResize(kind, host, defaults) {
+    const grip = $(kind + "Resize"), key = "score-studio." + kind + "-width";
+    let preferred, width, drag;
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (Number.isFinite(saved) && saved > 0) preferred = saved;
+    } catch {}
+    function layout() {
+      const viewport = window.innerWidth;
+      const { min, normal, reserve } = defaults(viewport);
+      const max = Math.max(min, Math.min(Math.floor(viewport / 2), viewport - reserve));
+      width = Math.max(min, Math.min(max, Math.round(preferred ?? normal)));
+      host.style.setProperty("--" + kind + "-width", width + "px");
+      grip.setAttribute("aria-valuemin", min);
+      grip.setAttribute("aria-valuemax", max);
+      grip.setAttribute("aria-valuenow", width);
+    }
+    function adjust(value) {
+      preferred = value;
+      layout();
+      if (value !== undefined) preferred = width;
+      if (kind === "explorer") scheduleLayout();
+    }
+    function saveWidth() {
+      try {
+        if (preferred === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, String(preferred));
+      } catch {}
+    }
+    grip.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || drag) return;
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, width };
+      grip.classList.add("resizing");
+    });
+    grip.addEventListener("pointermove", event => {
+      if (drag && drag.id === event.pointerId) adjust(drag.width + event.clientX - drag.x);
+    });
+    function finish(event) {
+      if (!drag || drag.id !== event.pointerId) return;
+      drag = null; grip.classList.remove("resizing"); saveWidth();
+    }
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) grip.addEventListener(type, finish);
+    grip.ondblclick = () => { adjust(); saveWidth(); };
+    grip.onkeydown = event => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      adjust(width + (event.key === "ArrowRight" ? 10 : -10)); saveWidth();
+    };
+    window.addEventListener("resize", layout);
+    layout();
+  }
   window.addEventListener("beforeunload", persist);
   function libraryIssue(file) {
     if (!file.valid) return "曲谱无法读取，请检查文件格式";
@@ -707,9 +768,11 @@
   }
   async function showLibrary() {
     const request = ++libraryReadSequence;
-    const { files } = await libraryApi("list");
+    const { files, categories } = await libraryApi("list");
     if (request !== libraryReadSequence) return;
-    homeFiles = files; renderCollection();
+    homeFiles = files;
+    catalog?.refresh(files, categories);
+    renderCollection();
     $("libraryFiles").replaceChildren();
     for (const file of files) {
       const row = el("div", "library-row"), info = el("span", "", file.valid ? `${file.title} · ${file.voices} 声部` : `${file.name} · 文件格式待修复`);
@@ -721,7 +784,8 @@
           const result = await libraryApi(`read?name=${encodeURIComponent(file.name)}`);
           const next = C.validateProject(result.project);
           if (!confirm("打开曲库曲谱会替换当前草稿，请先保存。是否继续？")) return;
-          project = next; libraryFile = result.name; librarySha = result.sha; lastSavedProject = JSON.stringify(next); selectedSong = result.name; expandedSongs.add(result.name); mount(); editorView(); renderCollection(); $("libraryDialog").close();
+          project = next; libraryFile = result.name; librarySha = result.sha; lastSavedProject = JSON.stringify(next); mount(); editorView(); renderCollection(); $("libraryDialog").close();
+          if ($("catalog").open) $("catalog").close();
         } catch (e) { $("libraryStatus").textContent = e.message; }
       };
       row.append(info, open); $("libraryFiles").append(row);
@@ -732,6 +796,14 @@
     $("saveProject").textContent = "保存到曲库";
     $("downloadAhk").textContent = "保存演奏脚本";
     $("toggleSidebar").hidden = false;
+    // Leave room for both editor panes or the visible catalog columns at each CSS breakpoint.
+    setupSidebarResize("explorer", document.body, w => ({
+      min: 210, normal: w <= 780 ? 240 : w <= 1200 ? 270 : 300, reserve: w > 1200 ? 760 : 460
+    }));
+    setupSidebarResize("catalog", $("catalog"), w => ({
+      min: w <= 820 ? 185 : 218, normal: w <= 820 ? 185 : Math.min(288, w * .19),
+      reserve: w <= 820 ? 440 : w <= 1080 ? 560 : 710
+    }));
     try { sidebarCollapsed = localStorage.getItem("score-studio.sidebar-collapsed") === "true"; } catch {}
     setSidebarCollapsed(sidebarCollapsed);
     $("toggleSidebar").onclick = () => setSidebarCollapsed(!sidebarCollapsed);
@@ -743,22 +815,56 @@
       $("libraryDialog").showModal(); $("libraryStatus").textContent = "正在更新曲库，优先使用已登录的 GitHub 账号…";
       try {
         const r = await libraryApi("update", {}); await showLibrary();
-        $("libraryStatus").textContent = `下载 ${r.downloaded.length} 首，冲突 ${r.conflicts.length} 首。${r.message}${r.conflicts.length ? "：" + r.conflicts.join("、") : ""}`;
+        const count = r.downloaded.filter(name => name !== "categories.json").length;
+        $("libraryStatus").textContent = `下载 ${count} 首，${r.downloaded.includes("categories.json") ? "分类已更新，" : ""}冲突 ${r.conflicts.length} 首。${r.message}${r.conflicts.length ? "：" + r.conflicts.join("、") : ""}`;
+        if (r.categoryConflict) {
+          const status = $("libraryStatus");
+          status.append(el("p", "", "本机和远程都修改了分类。请选择要保留的版本，另一版将备份到 .local/conflicts。关闭可暂不处理。"));
+          for (const [keep, label] of [["local", "保留本机分类"], ["remote", "采用远程分类"]]) {
+            const button = el("button", "", label);
+            button.onclick = async () => {
+              status.textContent = "正在处理分类冲突…";
+              try {
+                const result = await libraryApi("update", { resolution: { ...r.categoryConflict, keep } });
+                await showLibrary();
+                status.textContent = result.categoryConflict ? "分类再次变化，请重新更新曲库。" :
+                  (keep === "local" ? "已保留本机分类，可通过上传曲谱同步。" : "已采用远程分类。");
+              } catch (e) { status.textContent = e.message; }
+            };
+            status.append(button);
+          }
+        }
       } catch (e) { $("libraryStatus").textContent = e.message; }
       finally { $("updateLibrary").disabled = false; }
     };
-    $("uploadLibrary").onclick = async () => {
-      $("uploadDialog").showModal(); $("confirmUpload").disabled = true; $("uploadFiles").replaceChildren();
+    $("uploadLibrary").onclick = () => {
+      $("onlyCategories").checked = false;
+      $("uploadDialog").showModal();
+      return previewUpload();
+    };
+    $("onlyCategories").onchange = previewUpload;
+    async function previewUpload() {
+      const only = $("onlyCategories").checked;
+      $("onlyCategories").disabled = $("confirmUpload").disabled = true; $("uploadFiles").replaceChildren();
       $("uploadStatus").textContent = "正在检查本地与远程差异；尚未上传…";
       try {
-        uploadPreview = await libraryApi("preview", {});
-        $("confirmUpload").textContent = uploadPreview.submission === "pull_request" ? "提交 PR，等待 Inella12138 审核" : "确认上传这些曲谱";
-        for (const change of uploadPreview.changes) $("uploadFiles").append(el("div", "library-row", `${change.action}：${change.name}`));
-        $("uploadStatus").textContent = uploadPreview.changes.length ? `共 ${uploadPreview.changes.length} 首待上传，请核对。${uploadPreview.submission === "pull_request" ? "当前账号将提交 Pull Request，不会直接修改主曲库。" : ""}` : "曲库已是最新，没有待上传变更。";
+        uploadPreview = await libraryApi("preview", only ? { categoriesOnly: true } : {});
+        $("confirmUpload").textContent = uploadPreview.submission === "pull_request" ? "提交 PR，等待 Inella12138 审核" : only ? "确认上传分类" : "确认上传";
+        for (const change of uploadPreview.changes) $("uploadFiles").append(el("div", "library-row", `${change.action}：${change.name === "categories.json" ? "曲库分类（公开分类名与曲谱文件名）" : change.name}`));
+        if (uploadPreview.folders?.length) {
+          const details = el("details", "cat-preview");
+          details.append(el("summary", "", "查看将公开的分类和文件名（含本地未上传曲谱的文件名）"));
+          for (const f of uploadPreview.folders) details.append(el("p", "", f.name.replaceAll("/", " › ") + " · " + (f.scores.join("、") || "无直属曲谱")));
+          $("uploadFiles").append(details);
+        }
+        $("uploadStatus").textContent = uploadPreview.changes.length ? `共 ${uploadPreview.changes.length} 项待上传，请核对。${uploadPreview.submission === "pull_request" ? "当前账号将提交 Pull Request，不会直接修改主曲库。" : ""}` : "曲库已是最新，没有待上传变更。";
+        if (only && !uploadPreview.changes.length) $("uploadStatus").textContent = "没有待上传的分类变更。";
         $("confirmUpload").disabled = !uploadPreview.changes.length;
       } catch (e) { $("uploadStatus").textContent = e.message; }
-    };
+      finally { $("onlyCategories").disabled = false; }
+    }
     $("confirmUpload").onclick = async () => {
+      $("onlyCategories").disabled = true;
       $("confirmUpload").disabled = true; $("uploadStatus").textContent = uploadPreview?.submission === "pull_request" ? "正在创建分支与 Pull Request…" : "正在提交到公开曲库…";
       try { const r = await libraryApi("upload", { id: uploadPreview?.id }); $("uploadStatus").textContent = r.message + (r.pullRequest?.url ? `\nPR：${r.pullRequest.url}` : ""); }
       catch (e) { $("uploadStatus").textContent = e.message; }
@@ -770,16 +876,12 @@
       finally { $("githubLogin").disabled = false; }
     };
   }
-  function dateLabel(value) {
-    if (!value) return "";
-    const date = new Date(value); return Number.isNaN(date.valueOf()) ? "" : date.toLocaleDateString("zh-CN");
-  }
   function voicesFor(file) { return file.voiceNames || [`${file.voices || 0} 个声部`]; }
   function showArtifactPreview(result) {
     const meta = result.metadata || {};
     artifactPreview = result;
     $("artifactTitle").textContent = meta.title || "演奏脚本";
-    $("artifactMeta").textContent = `${meta.fileName || ""}\n${(meta.voiceNames || []).join(" + ")} · ${meta.modeRuleCount ? "混合" : meta.mode === "hold" ? "按住" : "点按"}模式${meta.stale ? " · 此脚本对应较早曲谱版本" : ""}`;
+    $("artifactMeta").textContent = `${meta.fileName || ""}\n${(meta.voiceNames || []).join(" + ")} · ${meta.modeRuleCount ? "混合" : meta.mode === "hold" ? "按住" : "点按"}模式`;
     $("artifactPath").value = meta.absolutePath || meta.relativePath || "";
     $("copyArtifactPath").disabled = !meta.absolutePath;
     $("downloadArtifact").disabled = false;
@@ -788,25 +890,19 @@
     if (!$("artifactDialog").open) $("artifactDialog").showModal();
   }
   function renderCollection() {
-    const artifactTotal = homeFiles.reduce((sum, f) => sum + (f.artifactCount || f.artifacts?.length || 0), 0);
-    $("navScoreCount").textContent = homeFiles.length;
-    $("navArtifactCount").textContent = artifactTotal;
     const query = $("librarySearch").value.trim().toLowerCase();
-    const files = homeFiles.filter(f => (homeFilter !== "artifacts" || (f.artifactCount || f.artifacts?.length)) &&
+    const files = homeFiles.filter(f => (!catalog || catalog.matchesSidebar(f)) &&
       `${f.title} ${f.name} ${voicesFor(f).join(" ")}`.toLowerCase().includes(query));
     if ($("librarySort").value === "recent") files.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
     else files.sort((a, b) => a.title.localeCompare(b.title, "zh"));
-    $("collectionHeading").textContent = homeFilter === "artifacts" ? "演奏脚本" : "全部曲谱";
+    $("collectionHeading").textContent = (catalog && !$("sidebarCategory").hidden ? $("sidebarCategory").selectedOptions[0]?.textContent : "全部曲谱");
     $("collectionCount").textContent = `${files.length} 首`;
     $("libraryGrid").replaceChildren(); $("libraryEmpty").hidden = !!files.length;
     files.forEach(file => {
-      const expanded = expandedSongs.has(file.name), item = el("div", "tree-song");
-      item.setAttribute("role", "treeitem"); item.setAttribute("aria-expanded", String(expanded));
+      const item = el("div", "tree-song");
+      item.setAttribute("role", "listitem");
       item.setAttribute("aria-label", file.title); item.dataset.name = file.name;
       const row = el("div", `tree-song-row${libraryFile === file.name ? " selected" : ""}`);
-      const toggle = el("button", "tree-expand", expanded ? "⌄" : "›");
-      toggle.setAttribute("aria-label", `${expanded ? "收起" : "展开"}曲谱：${file.title}`);
-      toggle.onclick = () => { if (expanded) expandedSongs.delete(file.name); else expandedSongs.add(file.name); renderCollection(); };
       const open = el("button", "tree-song-open");
       const issue = libraryIssue(file);
       open.append(issue ? issueBadge(issue) : el("span", "tree-song-icon", "♩"), el("span", "tree-song-title", file.title));
@@ -814,20 +910,15 @@
       open.title = `${file.name}\n${file.bpm ? "♩=" + file.bpm + " · " : ""}${file.bars || "—"} 小节 · ${voicesFor(file).join(" / ")}`;
       if (issue) open.title += "\n" + issue;
       open.disabled = !file.valid; open.onclick = () => openSong(file);
-      const count = file.artifactCount || file.artifacts?.length || 0;
-      const badge = el("span", "tree-count", count ? String(count) : "");
-      badge.title = `${count} 份演奏脚本`;
-      row.append(toggle, open, badge); item.append(row);
-      if (expanded) item.append(renderSongChildren(file));
+      row.append(open); item.append(row);
       $("libraryGrid").append(item);
     });
   }
-  async function openSong(file, exportAfter = false) {
+  async function openSong(file) {
     const request = ++songOpenSequence;
     if (libraryFile === file.name) {
-      expandedSongs.add(file.name); renderCollection();
-      if (exportAfter) $("openExport").click();
-      return;
+      renderCollection();
+      return true;
     }
     try {
       const result = await libraryApi(`read?name=${encodeURIComponent(file.name)}`);
@@ -835,96 +926,14 @@
       const next = C.validateProject(result.project);
       if (JSON.stringify(project) !== lastSavedProject && !confirm("切换曲谱会替换当前编辑草稿，请确认已保存。是否继续？")) return;
       project = next; libraryFile = result.name; librarySha = result.sha; lastSavedProject = JSON.stringify(next);
-      selectedSong = result.name; expandedSongs.add(result.name); mount(); editorView(); renderCollection();
-      if (exportAfter) $("openExport").click();
-    } catch (e) { $("homeStatus").textContent = e.message; }
-  }
-  function renderSongChildren(file) {
-    const detail = el("div", "tree-children"); detail.setAttribute("role", "group");
-    detail.append(el("p", "tree-song-meta", `${file.bars || "—"} 小节 · ${file.meter || "—"} · ${file.bpm ? "♩=" + file.bpm : ""}`));
-    const names = el("div", "voice-chips"); voicesFor(file).forEach(name => names.append(el("span", "", name))); detail.append(names);
-    detail.append(el("div", "tree-script-heading", "演奏脚本"));
-    const artifacts = file.artifacts || [];
-    if (!artifacts.length) detail.append(el("p", "tree-empty", "还没有演奏脚本"));
-    const staleCount = artifacts.filter(a => a.stale).length;
-    if (staleCount) {
-      const clean = el("button", "artifact-clean", `清理本曲过期脚本（${staleCount} 份）`);
-      clean.onclick = async () => {
-        if (!confirm(`将「${file.title}」目前过期的 ${staleCount} 份脚本移到本地回收区，保留当前版本脚本。是否继续？`)) return;
-        clean.disabled = true;
-        try {
-          const result = await libraryApi("artifacts/clean-stale", { name: file.name });
-          await showLibrary(); toast(result.message || "已清理过期脚本；文件保留在 .local/artifact-trash");
-        } catch (e) { $("homeStatus").textContent = e.message; clean.disabled = false; }
-      };
-      detail.append(clean);
-    }
-    for (const a of artifacts) {
-      const item = el("div", `tree-artifact artifact-item${a.stale ? " stale" : ""}`), view = el("button", "tree-artifact-open");
-      const label = `${(a.voiceNames || []).join("+") || "演奏脚本"} · ${a.modeRuleCount ? "混合" : a.mode === "hold" ? "按住" : "点按"}`;
-      view.append(el("span", "tree-script-icon", "⌘"), el("span", "tree-artifact-title", label));
-      view.setAttribute("aria-label", `预览脚本：${file.title} ${label}`);
-      view.title = `${a.fileName || label}\n${dateLabel(a.createdAt)}${a.stale ? "\n曲谱已有更新，建议重新导出" : ""}`;
-      const actions = el("div", "artifact-actions");
-      view.onclick = async () => {
-        try {
-          const result = await libraryApi(`artifact?name=${encodeURIComponent(file.name)}&id=${encodeURIComponent(a.id)}`);
-          showArtifactPreview(result);
-        } catch (e) { $("homeStatus").textContent = e.message; }
-      };
-      const reveal = el("button", "tree-artifact-action", "↗"); reveal.title = "定位文件"; reveal.setAttribute("aria-label", `定位文件：${a.fileName || label}`);
-      reveal.onclick = async () => {
-        reveal.disabled = true;
-        try { await libraryApi("artifacts/reveal", { name: file.name, id: a.id }); toast("已在文件管理器中选中脚本，直接使用此文件即可"); }
-        catch (e) { $("homeStatus").textContent = e.message; }
-        finally { reveal.disabled = false; }
-      };
-      const remove = el("button", "tree-artifact-action danger", "×"); remove.title = "删除脚本"; remove.setAttribute("aria-label", `删除脚本：${a.fileName || label}`);
-      remove.onclick = async () => {
-        if (!confirm(`删除「${file.title}」的 ${(a.voiceNames || []).join(" + ")} 演奏脚本？文件会先移到本地回收区。`)) return;
-        remove.disabled = true;
-        try {
-          const result = await libraryApi("artifacts/delete", { name: file.name, id: a.id });
-          await showLibrary(); toast(result.message || "已移到本地回收区 .local/artifact-trash");
-        } catch (e) { $("homeStatus").textContent = e.message; remove.disabled = false; }
-      };
-      actions.append(reveal, remove); item.append(view, actions);
-      if (a.stale) item.append(el("span", "artifact-stale", "曲谱已更新 · 建议重新导出"));
-      detail.append(item);
-    }
-    const create = el("button", "detail-edit", "＋ 导出新的声部脚本"); create.disabled = !file.valid; create.onclick = () => openSong(file, true);
-    detail.append(create);
-    return detail;
+      mount(); editorView(); renderCollection();
+      return true;
+    } catch (e) { $("homeStatus").textContent = e.message; catalog?.error(e.message); }
   }
   $("librarySearch").oninput = renderCollection; $("librarySort").onchange = renderCollection;
-  $("filterAll").onclick = () => { homeFilter = "all"; $("filterAll").classList.add("active"); $("filterArtifacts").classList.remove("active"); renderCollection(); };
-  $("filterArtifacts").onclick = () => { homeFilter = "artifacts"; $("filterArtifacts").classList.add("active"); $("filterAll").classList.remove("active"); renderCollection(); };
   $("homeNew").onclick = () => $("newProject").click();
-  async function refreshTrash() {
-    const result = await libraryApi("artifacts/trash");
-    $("trashSummary").textContent = `${result.count} 份已删除脚本 · ${(result.bytes / 1024).toFixed(1)} KB${result.protectedCount ? `；${result.protectedCount} 项未完成或异常记录将保留，不自动清空。` : ""}`;
-    $("emptyArtifactTrash").disabled = !result.count;
-    return result;
-  }
-  $("openArtifactTrash").onclick = async () => {
-    $("trashDialog").showModal(); $("trashStatus").textContent = "正在读取回收区…"; $("emptyArtifactTrash").disabled = true;
-    try { await refreshTrash(); $("trashStatus").textContent = ""; }
-    catch (e) { $("trashStatus").textContent = e.message; }
-  };
-  $("emptyArtifactTrash").onclick = async () => {
-    $("emptyArtifactTrash").disabled = true;
-    try {
-      const summary = await refreshTrash();
-      if (!summary.count) return;
-      if (!confirm(`永久删除本地回收区中 ${summary.count} 份已删除脚本及其恢复清单？此操作无法撤销。`)) return;
-      $("emptyArtifactTrash").disabled = true;
-      const result = await libraryApi("artifacts/trash/empty", { confirm: true });
-      await refreshTrash(); $("trashStatus").textContent = result.message || "本地回收区已清空，现有曲谱与脚本未改变。";
-    } catch (e) { $("trashStatus").textContent = e.message; }
-    finally { await refreshTrash().catch(() => {}); }
-  };
   $("refreshLibrary").onclick = homeView;
-  $("homeLogin").onclick = () => { $("libraryDialog").showModal(); $("libraryStatus").textContent = "曲谱同步到公开 GitHub 曲库；AHK 制品在本机按曲目保留。"; };
+  $("homeLogin").onclick = () => { $("libraryDialog").showModal(); $("libraryStatus").textContent = "曲谱与分类通过公开 GitHub 仓库同步，手动导出的脚本只保存在本机。"; };
   $("downloadArtifact").textContent = "定位文件";
   $("copyArtifactPath").onclick = async () => {
     const file = artifactPreview?.metadata?.absolutePath;
@@ -956,9 +965,17 @@
     current: () => ({ project, compiled, file: libraryFile })
   });
   mount();
-  if (desktop) homeView();
+  if (desktop) {
+    catalog = window.ScoreCatalog?.({ $, el, libraryApi, openSong, showLibrary, renderCollection, libraryIssue, issueBadge,
+      current: () => libraryFile, invalidate: () => ++libraryReadSequence });
+    if (startInCatalog) {
+      if (JSON.stringify(project) === JSON.stringify(demo())) lastSavedProject = JSON.stringify(project);
+      catalog?.open();
+    }
+    homeView();
+  }
   if (desktop && managedWindow) {
-    libraryApi("lifecycle").then(result => {
+    libraryApi(stage?.client ? "lifecycle?client=" + encodeURIComponent(stage.client) : "lifecycle").then(result => {
       if (!result.shutdown) return;
       persist();
       window.close();
