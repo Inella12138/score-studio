@@ -47,9 +47,7 @@
     },
     {
       "name": "星穹铁道",
-      "scores": [
-        "天生鬼才 Side Quest King.score.json"
-      ]
+      "scores": []
     },
     {
       "name": "星穹铁道/知更鸟",
@@ -66,6 +64,7 @@
       "scores": [
         "不虚此行 On the Journey.score.json",
         "再度和你 With You Once More.score.json",
+        "天生鬼才 Side Quest King.score.json",
         "心忆 Remembrance of the Heart.score.json",
         "拂晓 Proi Proi.score.json",
         "无中生有 Ex Nihilo.score.json",
