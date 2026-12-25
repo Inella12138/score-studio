@@ -65,12 +65,13 @@
       "name": "星穹铁道/剧情与角色",
       "scores": [
         "不虚此行 On the Journey.score.json",
+        "再度和你 With You Once More.score.json",
+        "心忆 Remembrance of the Heart.score.json",
         "拂晓 Proi Proi.score.json",
         "无中生有 Ex Nihilo.score.json",
         "昔涟 Ripples of Past Reverie · 人声.score.json",
-        "心忆 Remembrance of the Heart.score.json",
         "越权访问.score.json",
-        "再度和你 With You Once More.score.json"
+        "野火 Wildfire.score.json"
       ]
     },
     {
@@ -128,7 +129,12 @@
     {
       "name": "东方Project",
       "scores": [
-        "月に叢雲華に風 · 管弦乐版.score.json"
+        "Opposite World.score.json",
+        "三年幻想郷.score.json",
+        "夜桜に君を隠して.score.json",
+        "月に叢雲華に風 · 管弦乐版.score.json",
+        "泡沫、哀のまほろば.score.json",
+        "華鳥風月.score.json"
       ]
     }
   ]
